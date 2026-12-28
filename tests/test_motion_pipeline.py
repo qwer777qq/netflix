@@ -10,6 +10,21 @@ from video.workflow import local_video, pipeline, media
 
 
 class MotionContracts(unittest.TestCase):
+    def test_forward_motion_and_camera_reversals(self):
+        def sample(dx=0.0, scale=1.0):
+            return dict(background=dict(dx=dx, dy=0, zoom=scale))
+        base = dict(tracking_coverage=1, displacement_per_second=0,
+                    still_share=0, longest_still_s=0)
+        zoom = dict(base, **benchmark.camera_stats([sample(scale=1.01)] * 8, 8))
+        self.assertFalse(benchmark.review(dict(summary=zoom), "tracking"))
+        self.assertIn("check_camera_drift", benchmark.review(dict(summary=zoom), "locked"))
+        shake = benchmark.camera_stats([sample(0.01), sample(-0.01)] * 4, 8)
+        self.assertEqual(shake["direction_reversals"], 7)
+        self.assertIn("check_repeated_camera_reversals",
+                      benchmark.review(dict(summary=dict(base, **shake)), "tracking"))
+        self.assertEqual(benchmark.camera_stats(
+            [sample(0.01), dict(background=None), sample(-0.01)], 8)["moving_pairs"], 0)
+
     def test_focus_timing(self):
         with self.assertRaisesRegex(ValueError, "Allow time"):
             focus.validate(dict(evidence=dict(file="proof.png", credit="source")))

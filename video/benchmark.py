@@ -50,6 +50,30 @@ def movement(a, b):
     )
 
 
+def camera_stats(rows, rate):
+    """Separate sustained scale change from back-and-forth motion within shots."""
+    prev = None
+    zoom = []
+    reversals = pairs = 0
+    for row in rows:
+        bg = row["background"]
+        if not bg:
+            prev = None
+            continue
+        zoom.append(math.log(bg["zoom"]) * rate)
+        v = (bg["dx"] * rate, bg["dy"] * rate)
+        if prev is not None and min(math.hypot(*prev), math.hypot(*v)) > 0.01:
+            pairs += 1
+            if sum(a*b for a, b in zip(prev, v)) < -0.6 * math.hypot(*prev) * math.hypot(*v):
+                reversals += 1
+        prev = v
+    return dict(
+        median_log_scale_rate=round(float(np.median(zoom)), 5) if zoom else None,
+        direction_reversals=reversals,
+        moving_pairs=pairs,
+    )
+
+
 def inspect(file, rate=8):
     if type(rate) != int or not 1 <= rate <= 60:
         raise ValueError("Expected sample rate 1..60")
@@ -128,6 +152,7 @@ def inspect(file, rate=8):
         ),
         center_residual=avg([t["center_changed"] for t in tracked]),
         large_change_times=[r["t"] for r in rows if r["large_change"]],
+        **camera_stats(rows, rate),
     )
     return dict(
         sha256=media.sha256(file),
@@ -165,13 +190,19 @@ def review(report, mode="natural"):
     if mode in ("action", "tracking") and s["longest_still_s"] >= 0.5:
         reasons.append("motion_stalled")
     if mode == "tracking" and (
-        s["tracking_coverage"] < 0.5 or (s["displacement_per_second"] or 0) < 0.005
+        s["tracking_coverage"] < 0.5
+        or ((s["displacement_per_second"] or 0) < 0.005
+            and abs(s.get("median_log_scale_rate") or 0) < 0.02)
     ):
         reasons.append("camera_motion_unverified")
+    if mode in ("tracking", "locked") and s.get("moving_pairs", 0) >= 4:
+        if s["direction_reversals"] / s["moving_pairs"] >= 0.5:
+            reasons.append("check_repeated_camera_reversals")
     if (
         mode == "locked"
         and s["tracking_coverage"] >= 0.5
-        and s["displacement_per_second"] > 0.03
+        and (s["displacement_per_second"] > 0.03
+             or abs(s.get("median_log_scale_rate") or 0) > 0.04)
     ):
         reasons.append("check_camera_drift")
     return reasons
