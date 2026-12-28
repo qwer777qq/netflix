@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 from video.download_ltx import MODEL, REV, inventory, verify
-from . import job_lock, media, pipeline, spec
+from . import job_lock, media, pipeline, spec, direction
 
 WORKER = Path(__file__).with_name("ltx_worker.py")
 
@@ -18,6 +18,7 @@ def template():
             "prompt": "Snow falls across a quiet canal at blue hour. Golden reflections ripple on the dark water. Slow forward tracking shot.",
             "negative": "static frame, text, watermark, distortion, low quality, flicker",
             "first": None, "last": None, "extend": None,
+            "reference_video": None, "reference_strength": 0.65, "direction": {},
             "width": 512, "height": 288, "frames": 49, "fps": 24,
             "steps": 30, "guidance": 3.0, "seed": 42}
 
@@ -28,14 +29,18 @@ def validate(raw):
     if type(raw.get("version")) is not int or raw["version"] != 1 or d["device"] not in ("cpu", "cuda"):
         raise ValueError("Expected version 1 and device cpu or cuda")
     spec.text(raw.get("prompt"), "prompt")
+    direction.validate(d["direction"])
     spec.text(d["negative"], "negative", required=False)
-    for key in ("python", "first", "last", "extend", "model_dir"):
+    for key in ("python", "first", "last", "extend", "model_dir", "reference_video"):
         if key == "model_dir" or d[key] is not None:
             spec.text(d[key], key)
             if "://" in d[key]:
                 raise ValueError("Only local files are supported")
     if d["first"] and d["extend"]:
         raise ValueError("Choose a first frame or extend an existing clip")
+    if d["reference_video"] and any(d[k] for k in ("first","last","extend")):
+        raise ValueError("Use either full video conditioning or keyframes")
+    spec.number(d["reference_strength"], "reference_strength", 0.01, 0.99)
     for key, low, high in (("width",128,1280),("height",128,1280),("frames",9,257),
                            ("steps",4,100),("fps",8,60),("seed",0,2**32-1)):
         if type(d[key]) is not int or not low <= d[key] <= high:
@@ -49,11 +54,12 @@ def validate(raw):
 def prepare(path, previous=None):
     path = Path(path).resolve()
     d = validate(pipeline.read(path))
+    d["prompt"], d["negative"] = direction.compile_prompt(d["prompt"], d["direction"], d["negative"])
     if previous:
-        if d["first"] or d["extend"]:
+        if d["first"] or d["extend"] or d["reference_video"]:
             raise ValueError("Previous clip conflicts with first/extend")
         d["extend"] = str(previous)
-    for key in ("first", "last", "extend", "python"):
+    for key in ("first", "last", "extend", "python", "reference_video"):
         if d[key]:
             d[key] = str(pipeline.local_file(path.parent, d[key]))
     d["python"] = d["python"] or sys.executable
@@ -81,6 +87,13 @@ def check(d, deep=False):
 
 def infer(d, out, temp):
     job = {**d, "dest": str(temp)}
+    if d["reference_video"]:
+        w,h=d["width"],d["height"]
+        media.run(["ffmpeg","-v","error","-xerror","-i",d["reference_video"],"-an",
+                   "-vf",f"fps={d['fps']},scale={w}:{h}:flags=lanczos",
+                   "-frames:v",str(d["frames"]),"-start_number","0",temp/"ref-%04d.png"])
+        if not (temp/f"ref-{d['frames']-1:04d}.png").exists():
+            raise ValueError("Reference video is shorter than the requested scene")
     if d["extend"]:
         # Decode to EOF, keeping only the final video frame even with a long audio tail.
         job["first"] = str(temp / "previous.png")
@@ -103,7 +116,7 @@ def infer(d, out, temp):
 def run(path, out, previous=None):
     d = prepare(path, previous)
     out = Path(out).resolve()
-    inputs = {k: media.sha256(d[k]) for k in ("first","last","extend") if d[k]}
+    inputs = {k: media.sha256(d[k]) for k in ("first","last","extend","reference_video") if d[k]}
     fingerprint = hashlib.sha256(json.dumps([d, inputs, REV, media.sha256(WORKER)],
                                             sort_keys=True).encode()).hexdigest()
     with job_lock.exclusive(out):

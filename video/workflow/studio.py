@@ -68,7 +68,7 @@ def run(path,out):
         spec.text(binding.get("job"), "scene.job")
         job=pipeline.local_file(base,binding["job"])
         request=local_video.prepare(job)
-        if cont and (request["first"] or request["extend"]):
+        if cont and (request["first"] or request["extend"] or request["reference_video"]):
             raise ValueError("Previous clip conflicts with first/extend")
         scenes[sid]=(job,cont,request)
     previous=None

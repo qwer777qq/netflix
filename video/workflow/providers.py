@@ -16,6 +16,10 @@ from . import pipeline, job_lock
 
 
 CAPABILITIES = {
+    "ltx_video_0_9_5": {"kind":"local", "text_video":True, "video_conditioning":True, "implemented":True},
+    "modelark_seedance_2_6": {"kind":"cloud","implemented":"request_lifecycle","live_verified":False},
+    "kling_4_5": {"kind":"benchmark","implemented":False},
+    "nano_banana_3": {"kind":"image_benchmark","implemented":False},
     "sadtalker": {"kind":"local", "portrait_audio":True, "implemented":True},
     "higgsfield_seedance_2_5": {"kind":"cloud", "portrait_audio":True, "implemented":"request_lifecycle", "live_verified":False},
     "musetalk": {"kind":"local", "lip_sync":True, "implemented":False},

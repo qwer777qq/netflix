@@ -11,6 +11,19 @@ on:
         type: choice
         options: [landscape, portrait]
         default: landscape
+      mode:
+        description: Motion direction and review criteria
+        type: choice
+        options: [natural, action, tracking, locked, product, dialogue, portrait]
+        default: natural
+      camera:
+        description: 'Optional public camera instruction'
+        type: string
+        required: false
+      lighting:
+        description: 'Optional public lighting instruction'
+        type: string
+        required: false
       quality:
         type: choice
         options: [quick, standard, detail]
@@ -48,6 +61,9 @@ jobs:
           PROMPT: ${{ inputs.prompt }}
           SHAPE: ${{ inputs.shape }}
           QUALITY: ${{ inputs.quality }}
+          MODE: ${{ inputs.mode }}
+          CAMERA: ${{ inputs.camera }}
+          LIGHTING: ${{ inputs.lighting }}
           SEED: ${{ inputs.seed }}
         run: |
           python - <<'PY'
@@ -59,12 +75,19 @@ jobs:
           if os.environ["SHAPE"] == "portrait":
               w,h = h,w
           job.update(device="cpu",width=w,height=h,frames=n,steps=steps,prompt=os.environ["PROMPT"],seed=int(os.environ["SEED"]))
+          job["direction"] = {k.lower(): os.environ[k] for k in ("MODE","CAMERA","LIGHTING") if os.environ[k].strip()}
           pipeline.save("scene.json", local_video.validate(job))
           PY
       - name: Install and verify pinned weights
         run: python video/download_ltx.py weights/ltx
       - name: Generate and fully decode MP4
         run: python -m video.workflow scene-run scene.json --out output
+      - name: Inspect motion and list review flags
+        env:
+          MODE: ${{ inputs.mode }}
+        run: |
+          python -m video.benchmark output/scene.mp4 --mode "$MODE" --out output/motion.json >> "$GITHUB_STEP_SUMMARY"
+          echo "Review the video visually before using it." >> "$GITHUB_STEP_SUMMARY"
       - name: Render diagnostics
         if: failure()
         run: tail -n 50 output/inference.log || true
@@ -74,5 +97,6 @@ jobs:
           path: |
             output/scene.mp4
             output/scene.json
+            output/motion.json
           if-no-files-found: error
           retention-days: 7

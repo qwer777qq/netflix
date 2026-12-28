@@ -7,9 +7,14 @@ from .workflow import lecture, shortform, pipeline, studio, local_video
 
 def plan(prompts, out, model_dir, *, kind="lecture", device="cuda", first=None, last=None,
          extend=None, connect=False, heading="여행 영상 만들기", hook=("눈 내리는 운하", "어떻게 담을까?"),
-         brand="", seed=42, frames=49, steps=30):
+         brand="", seed=42, frames=49, steps=30, direction=None, size=512):
     if kind not in ("shortform", "lecture") or not 1 <= len(prompts) <= 200:
         raise ValueError("Select a format and supply 1..200 shots")
+    if size not in (320,512,768,1024,1280):
+        raise ValueError("Unsupported long edge")
+    shared = pipeline.read(direction) if direction else {}
+    if isinstance(shared,list) and len(shared)!=len(prompts):
+        raise ValueError("Supply one direction per shot")
     recipe = studio.template(kind)
     if kind == "shortform":
         composition = shortform.template()
@@ -31,8 +36,9 @@ def plan(prompts, out, model_dir, *, kind="lecture", device="cuda", first=None, 
                     shot[key] = str(Path(value).resolve(strict=True))
         if i == len(prompts)-1 and last:
             shot["last"] = str(Path(last).resolve(strict=True))
-        if kind == "lecture":
-            shot.update(width=288, height=512)
+        shot["direction"] = shared[i] if isinstance(shared,list) else shared
+        short = round(size*9/16/32)*32
+        shot.update(width=short if kind=="lecture" else size, height=size if kind=="lecture" else short)
         files[sid+".json"] = local_video.validate(shot)
         section = lecture.template()["sections"][0]
         section.update(id=sid, title=f"Scene {i+1:02}", notes=[], narration="")
@@ -62,6 +68,8 @@ def main():
     parser.add_argument("--last", type=Path)
     parser.add_argument("--extend", type=Path)
     parser.add_argument("--connect", action="store_true")
+    parser.add_argument("--direction", type=Path, help="Shared JSON direction or ordered list per shot")
+    parser.add_argument("--size", type=int, default=512)
     parser.add_argument("--heading", default="영상 제작 실습")
     parser.add_argument("--hook", nargs=2, default=["첫 장면부터","직접 만들어 봅니다"])
     parser.add_argument("--brand", default="")

@@ -48,11 +48,22 @@ def generate(request):
         vae=load(AutoencoderKLLTXVideo, "vae"),
         transformer=load(LTXVideoTransformer3DModel, "transformer"))
     if device == "cuda":
-        pipe.enable_model_cpu_offload()
+        if torch.cuda.mem_get_info()[0] < (5500 << 20):
+            print("Low free VRAM: sequential CPU offload",flush=True)
+            pipe.enable_sequential_cpu_offload()
+        else:
+            pipe.enable_model_cpu_offload()
     pipe.vae.enable_tiling(tile_sample_min_height=256, tile_sample_min_width=256,
                            tile_sample_stride_height=192, tile_sample_stride_width=192)
     w, h, n = (request[k] for k in ("width", "height", "frames"))
     conditions = []
+    if request.get("reference_video"):
+        reference = []
+        for i in range(n):
+            with Image.open(Path(request["dest"]) / f"ref-{i:04d}.png") as frame:
+                reference.append(frame.convert("RGB"))
+        conditions.append(LTXVideoCondition(video=reference, frame_index=0,
+                                            strength=request["reference_strength"]))
     for key, index in (("first", 0), ("last", n-1)):
         if request.get(key):
             with Image.open(request[key]) as im:
