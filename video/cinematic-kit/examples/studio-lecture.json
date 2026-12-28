@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "format": "lecture",
+  "composition": "composition.json",
+  "presenters": [],
+  "mastering": null,
+  "motion_required": true,
+  "notes": "Optional presenters: [{section: intro, job: presenter.json}]. Static cards plus TTS are not a final video."
+}

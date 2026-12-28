@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "kind": "shortform",
+  "hook": [
+    "화면으로 먼저 보고",
+    "하나씩 따라 해보세요"
+  ],
+  "brand": "",
+  "logo": null,
+  "font": null,
+  "output": {
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "speed": 1.0
+  },
+  "sections": [
+    {
+      "id": "intro",
+      "title": "오늘 볼 실제 결과",
+      "notes": [
+        "화면에서 확인할 것"
+      ],
+      "narration": "여기에 실제 설명할 원고를 적습니다.",
+      "duration": null,
+      "screen": {
+        "file": "media/screen.mp4",
+        "kind": "video",
+        "start": 0,
+        "end": null,
+        "crop": null
+      },
+      "audio": {
+        "mode": "source",
+        "file": null,
+        "start": 0,
+        "end": null
+      },
+      "presenter_video": null,
+      "captions": []
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "input": "render/final.mp4",
+  "format": "lecture",
+  "dynamic_range": "sdr",
+  "look": "neutral",
+  "lut": null,
+  "assume_bt709": false,
+  "allow_upscale": false,
+  "crf": 18,
+  "source_note": "Document original acquisition/generation and intermediate resolution."
+}

@@ -1,0 +1,2 @@
+# Optional isolated environment. Weights/vocoder and their licenses are separate.
+f5-tts @ git+https://github.com/SWivid/F5-TTS.git@be7dfb6215f44f18c0a74d05f4574fb42e0f3ca2

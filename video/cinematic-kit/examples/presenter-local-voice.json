@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "consent": false,
+  "image": "media/presenter.png",
+  "voice": {
+    "mode": "chatterbox",
+    "file": "media/voice.wav",
+    "text": "이 화면을 보면서 하나씩 같이 해볼게요.",
+    "model": "eleven_v3",
+    "language": "ko",
+    "expected_name": null,
+    "local": {
+      "python": "engines/voice/.venv/Scripts/python.exe",
+      "reference": "media/authorized-voice.wav",
+      "reference_text": "Exact transcript of the authorized reference.",
+      "device": "cuda",
+      "checkpoint": "engines/voice/weights/model.safetensors",
+      "vocab": "engines/voice/weights/vocab.txt",
+      "vocoder": "engines/voice/weights/vocos",
+      "model_dir": "engines/voice/weights",
+      "model_version": "v3",
+      "languages": [
+        "ko"
+      ],
+      "exaggeration": 0.5,
+      "cfg_weight": 0.5,
+      "seed": 42
+    }
+  },
+  "engine": {
+    "name": "sadtalker",
+    "repo": "engines/SadTalker",
+    "python": "engines/SadTalker/.venv/Scripts/python.exe",
+    "size": 256,
+    "batch_size": 1,
+    "cpu": false
+  }
+}

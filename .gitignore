@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv*/
+.env
+.env.*
+output/
+media/
+engines/
+weights/
+*.mp4
+*.wav
+*.mp3
+*.safetensors
+*.pth
+*.pt
