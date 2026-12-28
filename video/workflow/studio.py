@@ -6,13 +6,14 @@ provider substitution. Generation assets retain their own reusable receipts.
 import copy
 from pathlib import Path
 
-from . import job_lock, lecture, pipeline, presenter, shortform, spec, cinema, local_video
+from . import job_lock, lecture, pipeline, presenter, shortform, spec, cinema, local_video, uhd, media
 
 
 def template(format="lecture"):
     if format not in ("lecture","shortform"):raise ValueError("Unsupported format")
     return {"version":1,"format":format,"composition":"composition.json",
             "presenters":[],"performances":[],"scenes":[],"mastering":None,"motion_required":True,
+            "quality":"composition",
             "notes":"Optional presenters: [{section: intro, job: presenter.json}]. Static cards plus TTS are not a final video."}
 
 
@@ -49,6 +50,14 @@ def run(path,out):
     composition=pipeline.local_file(base,raw["composition"])
     engine=lecture if raw["format"]=="lecture" else shortform
     d=copy.deepcopy(engine.validate(pipeline.read(composition)))
+    if raw["quality"] not in ("composition", "cinematic_4k"):
+        raise ValueError("Unknown studio quality")
+    if raw["quality"] == "cinematic_4k" or raw["performances"]:
+        w, h = uhd.SIZES[raw["format"]]
+        d["output"].update(width=w, height=h)
+    if raw["performances"]:
+        # Preserve 25 Hz take boundaries across cuts without periodic duplicated frames.
+        d["output"]["fps"] = 25
     cb=composition.parent
     for key in ("presenter","font","logo"):
         if d.get(key):d[key]=str(pipeline.local_file(cb,d[key]))

@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from . import media, pipeline, spec
+from . import media, pipeline, spec, uhd
 
 
 # @pure
@@ -179,24 +179,25 @@ def font_path(job, base):
 # @effect
 def poster(job, section, font, presenter, out, logo=None):
     from PIL import Image, ImageDraw, ImageFont, ImageOps
-    im = Image.new("RGB", (1920, 1080), job["layout"]["background"])
+    k = 2 if uhd.enabled(job["output"]) else 1
+    im = Image.new("RGB", (1920*k, 1080*k), job["layout"]["background"])
     draw = ImageDraw.Draw(im)
     def line(txt, x, y, size, width, color="white"):
-        f = ImageFont.truetype(str(font), size)
-        if draw.textbbox((0, 0), txt, font=f)[2] > width:
+        f = ImageFont.truetype(str(font), size*k)
+        if draw.textbbox((0, 0), txt, font=f)[2] > width*k:
             raise ValueError("Text is too wide; shorten it: " + txt)
-        draw.text((x, y), txt, font=f, fill=color)
+        draw.text((x*k, y*k), txt, font=f, fill=color)
     line(job["title"], 48, 18, 46, 1824)
     line(section["title"], 48, 210, 38, 610, job["layout"]["accent"])
     for n, note in enumerate(section["notes"]):
         line(note, 48, 290 + 60*n, 30, 610)
     line(job["layout"]["brand"], 112 if logo else 48, 1025, 26, 530 if logo else 610)
     if logo:
-        mark=ImageOps.contain(Image.open(logo).convert("RGBA"),(48,48))
-        im.paste(mark,(48,1018),mark)
+        mark=ImageOps.contain(Image.open(logo).convert("RGBA"),(48*k,48*k))
+        im.paste(mark,(48*k,1018*k),mark)
     if presenter:
         photo = ImageOps.exif_transpose(Image.open(presenter)).convert("RGB")
-        x, y, w, h = job["layout"]["presenter"]
+        x, y, w, h = [n*k for n in job["layout"]["presenter"]]
         fit = ImageOps.contain(photo, (w, h))
         im.paste(fit, (x+(w-fit.width)//2, y+(h-fit.height)//2))
     im.resize((job["output"]["width"], job["output"]["height"]), Image.Resampling.LANCZOS).save(out)
@@ -296,6 +297,11 @@ def render(path, out):
     pipeline.save(out / "manifest.json", report)
     try:
         o = job["output"]; scale = o["width"]/1920
+        high = uhd.enabled(o)
+        speaker = [round(n*scale/2)*2 for n in job["layout"]["presenter"]]
+        if high:
+            speaker = uhd.presenter_box(segments, speaker)
+            report["presenter_box"] = list(speaker)
         x,y,w,h = [round(v*scale/2)*2 for v in job["layout"]["screen"]]
         for i, item in enumerate(segments, 1):
             s=item["section"]; v=s["screen"]; a=s["audio"]
@@ -312,11 +318,18 @@ def render(path, out):
             vf=f"[1:v]trim=start=0:duration={item['source_duration']},setpts=(PTS-STARTPTS)/{o['speed']},fps={o['fps']},"
             if v.get("crop"):
                 cx,cy,cw,ch=v["crop"]; vf+=f"crop={cw}:{ch}:{cx}:{cy},"
-            vf+=f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[screen];[0:v][screen]overlay={x}:{y}:shortest=1[base]"
+            if high:
+                uhd.record_source(report, item["screen"], (w,h), "screen", v.get("crop"))
+            paper = "[paper]" if high else "[0:v]"
+            vf=uhd.backdrop(high)+vf+uhd.layer(w,h,high)+f"[screen];{paper}[screen]"+uhd.overlay(x,y,high)+"[base]"
             if item["presenter_video"]:
                 idx=3 if a["mode"]=="file" else 2
-                px,py,pw,ph=[round(v*scale/2)*2 for v in job["layout"]["presenter"]]
-                vf+=f";[{idx}:v]trim=duration={item['source_duration']},setpts=(PTS-STARTPTS)/{o['speed']},fps={o['fps']},scale={pw}:{ph}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={pw}:{ph}:(ow-iw)/2:(oh-ih)/2,setsar=1[presenter];[base][presenter]overlay={px}:{py}:shortest=1[combined];[combined]ass={prefix}.ass[v]"
+                px,py,pw,ph=speaker
+                if high:
+                    uhd.record_source(report, item["presenter_video"], (pw,ph), "presenter")
+                vf+=f";[{idx}:v]trim=duration={item['source_duration']},setpts=(PTS-STARTPTS)/{o['speed']},fps={o['fps']},"
+                vf+=uhd.layer(pw,ph,high,presenter=True)+"[presenter];[base][presenter]"
+                vf+=uhd.overlay(px,py,high)+f"[combined];[combined]ass={prefix}.ass[v]"
                 report["input_hashes"][str(item["presenter_video"])]=media.sha256(item["presenter_video"])
             else:
                 vf+=f";[base]ass={prefix}.ass[v]"
@@ -326,7 +339,7 @@ def render(path, out):
                 idx=2 if a["mode"]=="file" else 1
                 vf+=f";[{idx}:a]atrim=start=0:duration={item['source_duration']},asetpts=PTS-STARTPTS,atempo={o['speed']},aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={item['duration']}[a]"
             clip=work/f"{prefix}.mov"
-            args += ["-filter_complex",vf,"-map","[v]","-map","[a]","-frames:v",str(item["frames"]),"-t",str(item["duration"]),"-c:v","libx264","-crf","18","-preset","veryfast","-pix_fmt","yuv420p","-c:a","pcm_f32le","-map_metadata","-1",str(clip)]
+            args += ["-filter_complex",vf,"-map","[v]","-map","[a]","-frames:v",str(item["frames"]),"-t",str(item["duration"]),*uhd.encoder(high),"-c:a","pcm_f32le","-map_metadata","-1",str(clip)]
             pipeline.save(work/f"{prefix}-command.json",args)
             media.run(args,cwd=work,timeout=3600)
             report["input_hashes"][str(item["screen"])]=media.sha256(item["screen"])
@@ -339,11 +352,12 @@ def render(path, out):
         if logo: report["input_hashes"][str(logo)]=media.sha256(logo)
         (work/"concat.txt").write_text("\n".join(concat),encoding="utf-8")
         target=out/"final.mp4"
-        media.run(["ffmpeg","-v","error","-n","-f","concat","-safe","1","-i","concat.txt","-c:v","copy","-c:a","aac","-b:a","192k","-movflags","+faststart",target],cwd=work,timeout=3600)
+        media.run(["ffmpeg","-v","error","-n","-f","concat","-safe","1","-i","concat.txt","-c:v","copy",*(["-tag:v","hvc1"] if high else []),"-c:a","aac","-b:a","192k","-movflags","+faststart",target],cwd=work,timeout=3600)
         (out/"subtitles.srt").write_text("\n\n".join(f"{i}\n{subtitle_time(c['start'])} --> {subtitle_time(c['end'])}\n{c['text']}" for i,c in enumerate(captions,1))+"\n",encoding="utf-8")
         (out/"chapters.txt").write_text("\n".join(f"{subtitle_time(c['start']).split(',')[0]} {c['title']}" for c in report["chapters"])+"\n",encoding="utf-8")
         qa_job={"output":o,"audio":{"mode":"source"}}
         qa=media.technical_qa(target,qa_job,{"duration":duration},out)
+        uhd.finish(report, target, o, qa)
         report.update(status="awaiting_review" if qa["passed"] else "qa_failed",qa=qa,sha256=media.sha256(target),file="final.mp4",duration=duration)
         media.run(["ffmpeg","-v","error","-n","-i",target,"-frames:v","1",out/"cover.png"])
         pipeline.save(out/"manifest.json",report)

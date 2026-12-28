@@ -80,7 +80,7 @@ def prepare(a):
                     source=cam, consent=True, out=folder, audio=a.audio.resolve(strict=True),
                     measure_python=a.measure_python.resolve(), module=a.module.resolve(),
                     syncnet=a.syncnet.resolve(), weights=a.weights.resolve(),
-                    model_shift=a.model_shift, rest="model",
+                    model_shift=a.model_shift, rest="model", refine_offset=True,
                 )
                 selection = lip_auto.run(options)
                 if not selection:

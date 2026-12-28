@@ -187,7 +187,7 @@ def boxes(rows):
     ).astype(int)
 
 
-def blend(frame, candidate, row, box):
+def blend(frame, candidate, row, box, color_state=None):
     x, y, u, v = box
     old = frame[y:v, x:u]
     cx, cy = row["center"]
@@ -205,6 +205,12 @@ def blend(frame, candidate, row, box):
     if not border.any():
         raise ValueError("No blending border")
     bias = np.clip(np.median(old[border].astype(float) - new[border], axis=0), -20, 20)
+    # Smooth only the seam colour. Blending successive mouths smears consonants.
+    if color_state is not None:
+        previous = color_state.get("bias")
+        if previous is not None and np.max(np.abs(previous - bias)) < 12:
+            bias = previous * 0.65 + bias * 0.35
+        color_state["bias"] = bias
     old[:] = np.clip(np.rint(old * (1 - alpha) + (new + bias) * alpha), 0, 255).astype(
         np.uint8
     )
@@ -443,13 +449,14 @@ def run(
             if engine == "musetalk"
             else retime(crops, shift)
         )
+        color_state = {}
         for i, new in enumerate(predictions):
             ok, frame = cap.read()
             if not ok:
                 raise ValueError("Unexpected end of input")
             if rest[i] > 0:
                 new = cv2.addWeighted(new, 1 - rest[i], crops[neutral[i]], rest[i], 0)
-            dest.stdin.write(blend(frame, new, rows[i], coords[i]).tobytes())
+            dest.stdin.write(blend(frame, new, rows[i], coords[i], color_state).tobytes())
     finally:
         cap.release()
         dest.stdin.close()

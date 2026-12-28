@@ -99,6 +99,8 @@ def main(argv=None):
             from . import shortform,studio
             if a.command.endswith("init"):
                 d=shortform.template() if a.command=="short-init" else studio.template(a.format)
+                if a.command=="studio-init":
+                    d["quality"]="cinematic_4k"
                 a.job.parent.mkdir(parents=True,exist_ok=True)
                 with a.job.open("x",encoding="utf8") as f:json.dump(d,f,ensure_ascii=False,indent=2)
                 result=a.job

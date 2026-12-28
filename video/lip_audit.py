@@ -98,8 +98,21 @@ def analyze(net, device, file, track):
                 net.forward_lip(torch.from_numpy(im).to(device).float()).cpu().numpy()
             )
             aa.append(net.forward_aud(torch.from_numpy(sound).to(device)).cpu().numpy())
+    visual, audio = np.concatenate(va), np.concatenate(aa)
+    # Reuse extracted features; a full-take average can hide drift or a bad splice.
+    span = min(len(visual), 75)
+    last = len(visual) - span
+    windows = []
+    for start in sorted(set(range(0, last + 1, 25)) | {last}):
+        end = start + span
+        part = compare(visual[start:end], audio[start:end])
+        windows.append(dict(start_s=start / 25, end_s=end / 25,
+                            ms=part["ms"], confidence=part["median_minus_min"]))
     return dict(
-        sha256=rows["sha256"], **compare(np.concatenate(va), np.concatenate(aa))
+        sha256=rows["sha256"], segments=windows,
+        drift_intervals=[w for w in windows if w["confidence"] >= 1 and abs(w["ms"]) > 40],
+        uncertain_intervals=[w for w in windows if w["confidence"] < 1],
+        **compare(visual, audio)
     )
 
 

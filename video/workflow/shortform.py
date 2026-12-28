@@ -1,7 +1,7 @@
 """Multi-cut 9:16 instructor template, with the same local media contracts as lectures."""
 from pathlib import Path
 
-from . import lecture, media, pipeline, spec
+from . import lecture, media, pipeline, spec, uhd
 
 
 def template():
@@ -35,19 +35,20 @@ def validate(raw):
 
 def poster(d,font,logo,target):
     from PIL import Image,ImageDraw,ImageFont,ImageOps
-    im=Image.new("RGB",(1080,1920),"black");draw=ImageDraw.Draw(im)
+    k=2 if uhd.enabled(d["output"]) else 1
+    im=Image.new("RGB",(1080*k,1920*k),"black");draw=ImageDraw.Draw(im)
     for text,y,color in zip(d["hook"],(455,555),("white","#ffda43")):
-        f=ImageFont.truetype(str(font),84)
-        if draw.textlength(text,font=f)>960:raise ValueError("Hook too long; shorten it rather than shrinking")
-        draw.text((540,y),text,font=f,fill=color,anchor="mt")
-    f=ImageFont.truetype(str(font),68);label=d["brand"]
+        f=ImageFont.truetype(str(font),84*k)
+        if draw.textlength(text,font=f)>960*k:raise ValueError("Hook too long; shorten it rather than shrinking")
+        draw.text((540*k,y*k),text,font=f,fill=color,anchor="mt")
+    f=ImageFont.truetype(str(font),68*k);label=d["brand"]
     width=draw.textlength(label,font=f)
-    if width+(136 if logo else 0)>960:raise ValueError("Brand too wide")
-    left=round((1080-width-(136 if logo else 0))/2)
+    if width+(136*k if logo else 0)>960*k:raise ValueError("Brand too wide")
+    left=round((1080*k-width-(136*k if logo else 0))/2)
     if logo:
-        mark=ImageOps.contain(Image.open(logo).convert("RGBA"),(112,112))
-        im.paste(mark,(left,1370),mark)
-    draw.text((left+(136 if logo else 0),1426),label,font=f,fill="white",anchor="lm")
+        mark=ImageOps.contain(Image.open(logo).convert("RGBA"),(112*k,112*k))
+        im.paste(mark,(left,1370*k),mark)
+    draw.text((left+(136*k if logo else 0),1426*k),label,font=f,fill="white",anchor="lm")
     im.resize((d["output"]["width"],d["output"]["height"]),Image.Resampling.LANCZOS).save(target)
 
 
@@ -79,6 +80,7 @@ def render(path,out):
             "input_hashes":{str(font):media.sha256(font)},"chapters":[],"qa":{"human_review":"pending","direct_listening":False}}
     pipeline.save(out/"manifest.json",report)
     captions=[];concat=[];scale=o["width"]/1080
+    high=uhd.enabled(o)
     x,y,w,h=[round(v*scale/2)*2 for v in (60,695,960,550)]
     try:
         for i,item in enumerate(items,1):
@@ -91,12 +93,16 @@ def render(path,out):
             vf=f"[1:v]trim=duration={item['source_duration']},setpts=(PTS-STARTPTS)/{o['speed']},fps={o['fps']},"
             if v.get("crop"):
                 cx,cy,cw,ch=v["crop"];vf+=f"crop={cw}:{ch}:{cx}:{cy},"
-            vf+=f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[screen];[0:v][screen]overlay={x}:{y}:shortest=1,ass={prefix}.ass[v]"
+            if high:
+                uhd.record_source(report,item["screen"],(w,h),"screen",v.get("crop"))
+            paper="[paper]" if high else "[0:v]"
+            vf=uhd.backdrop(high)+vf+uhd.layer(w,h,high)+f"[screen];{paper}[screen]"
+            vf+=uhd.overlay(x,y,high)+f",ass={prefix}.ass[v]"
             if a["mode"]=="none":vf+=f";anullsrc=r=48000:cl=stereo,atrim=duration={item['duration']}[a]"
             else:
                 idx=2 if a["mode"]=="file" else 1
                 vf+=f";[{idx}:a]atrim=duration={item['source_duration']},asetpts=PTS-STARTPTS,atempo={o['speed']},aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={item['duration']}[a]"
-            args += ["-filter_complex",vf,"-map","[v]","-map","[a]","-frames:v",str(item["frames"]),"-t",str(item["duration"]),"-c:v","libx264","-crf","18","-preset","veryfast","-pix_fmt","yuv420p","-c:a","pcm_f32le",str(work/f"{prefix}.mov")]
+            args += ["-filter_complex",vf,"-map","[v]","-map","[a]","-frames:v",str(item["frames"]),"-t",str(item["duration"]),*uhd.encoder(high),"-c:a","pcm_f32le",str(work/f"{prefix}.mov")]
             pipeline.save(work/f"{prefix}-command.json",args);media.run(args,cwd=work,timeout=3600)
             report["input_hashes"][str(item["screen"])]=media.sha256(item["screen"])
             if a["mode"]=="file":report["input_hashes"][str(item["audio"])]=media.sha256(item["audio"])
@@ -106,9 +112,10 @@ def render(path,out):
         if logo:report["input_hashes"][str(logo)]=media.sha256(logo)
         (work/"concat.txt").write_text("\n".join(concat),encoding="utf8")
         target=out/"final.mp4"
-        media.run(["ffmpeg","-v","error","-n","-f","concat","-safe","1","-i","concat.txt","-c:v","copy","-c:a","aac","-b:a","192k","-movflags","+faststart",target],cwd=work,timeout=3600)
+        media.run(["ffmpeg","-v","error","-n","-f","concat","-safe","1","-i","concat.txt","-c:v","copy",*(["-tag:v","hvc1"] if high else []),"-c:a","aac","-b:a","192k","-movflags","+faststart",target],cwd=work,timeout=3600)
         (out/"subtitles.srt").write_text("\n\n".join(f"{i}\n{lecture.subtitle_time(c['start'])} --> {lecture.subtitle_time(c['end'])}\n{c['text']}" for i,c in enumerate(captions,1)),encoding="utf8")
         qa=media.technical_qa(target,{"output":o,"audio":{"mode":"source"}},{"duration":total},out)
+        uhd.finish(report,target,o,qa)
         report.update(status="awaiting_review" if qa["passed"] else "qa_failed",qa=qa,sha256=media.sha256(target),file="final.mp4",duration=total)
         media.run(["ffmpeg","-v","error","-n","-i",target,"-frames:v","1",out/"cover.png"])
         pipeline.save(out/"manifest.json",report)

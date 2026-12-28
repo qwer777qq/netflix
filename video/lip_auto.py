@@ -18,6 +18,7 @@ def select(baseline, candidates):
             or tech["after"]["motion_warning"]
             or stats["median_minus_min"] < 1
             or abs(stats["ms"]) > 40
+            or stats.get("drift_intervals")
         ):
             continue
         if baseline:
@@ -71,8 +72,9 @@ def run(args):
             ("musetalk", args.model_shift, "model" if args.audio else args.rest)
         )
     candidates = []
-    for engine, shift, rest in jobs:
-        folder = out / engine
+    initial_count = len(jobs)
+    for index, (engine, shift, rest) in enumerate(jobs):
+        folder = out / (engine if index < initial_count else "musetalk_refined")
         final = lipsync.run(
             src,
             folder,
@@ -89,6 +91,14 @@ def run(args):
         report = pipeline.read(folder / "report.json")
         if report["sha256"] != audit["sha256"]:
             raise ValueError("Candidate changed")
+        # A positive offset means matching audio occurs later. Sample earlier
+        # speech features to delay the lips. Never retime the head, hands or voice.
+        if (index < initial_count and getattr(args, "refine_offset", False)
+                and engine == "musetalk" and audit["median_minus_min"] >= 1
+                and 0 < abs(audit["ms"]) <= 120):
+            corrected = shift - audit["best_audio_index_minus_frame"]
+            if abs(corrected) <= 4:
+                jobs.append((engine, corrected, rest))
         candidates.append(
             {"path": final.relative_to(out).as_posix(), "report": report, "sync": audit}
         )
@@ -116,6 +126,7 @@ if __name__ == "__main__":
     cli.add_argument("--weights", type=Path)
     cli.add_argument("--rest", choices=("neutral", "model"), default="model")
     cli.add_argument("--model-shift", type=int, default=0)
+    cli.add_argument("--refine-offset", action="store_true", help="Try one measured local correction")
     cli.add_argument("--measure-python", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--consent", action="store_true", required=True)
