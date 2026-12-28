@@ -27,3 +27,7 @@
 - F5/Chatterbox는 공개 API 계약 기반 로컬 실행 코드·미설치 차단 검증. 이번 실행에서 가중치를 설치하거나 해당 음성을 실제 합성한 것은 아님. Seedance 계약도 실클라우드 호출 미실시.
 
 분리된 netflix 저장소 Python 전체77개 통과. 기존 통합 저장소83개 통과 후 음성측정 테스트1개 추가, 관련6/8/3개 재검사 통과. 카드뉴스 전용 Node6개는 기존 저장소에서 통과했으며 영상 전용 저장소에는 제외했다. Graphify는 코드만242노드/676관계 분석. 설치 스크립트 PowerShell 구문 검사 및 동일 절차 로컬 실행 완료. 가중치 체크섬은 `local-models.json`, 미구현 범위는 `PROVIDER_ARCHITECTURE.md`에 기록했다.
+
+## GitHub Actions
+
+[첫 실행](https://github.com/qwer777qq/netflix/actions/runs/52242498487)에서 Ubuntu와 Python 3.11로 테스트 77개를 실행해 모두 통과했다. 이후 push와 pull request마다 [테스트 워크플로](../../.github/workflows/test.yml)가 실행된다. GPU 모델 추론과 음성 청취는 이 테스트에 포함되지 않는다.
