@@ -1,0 +1,4 @@
+[
+  {"mode":"tracking","subject":"One red tram.","camera":"Track parallel to the left side.","lighting":"Soft winter daylight.","preserve":"the red livery and direction of travel."},
+  {"mode":"locked","subject":"The same red tram.","camera":"Fixed platform view.","lighting":"Soft winter daylight.","avoid":"flicker, extra wheels, changing color"}
+]

@@ -26,7 +26,7 @@ def generate(request):
         raise RuntimeError("CUDA with BF16 is required for the cuda profile")
     dtype = torch.bfloat16
     # Release the 4.7B encoder before allocating the diffusion transformer.
-    print("Encoding prompt on CPU", flush=True)
+    print("Encoding prompt", device, flush=True)
     tokenizer = component(T5TokenizerFast, root, "tokenizer")
     texts = [request["prompt"], request["negative"]]
     tokens = tokenizer(texts, padding=True, return_tensors="pt")
@@ -34,9 +34,17 @@ def generate(request):
         raise ValueError("Shorten the prompt to 256 tokens")
     encoder = component(T5EncoderModel, root, "text_encoder", torch_dtype=dtype,
                         low_cpu_mem_usage=True, use_safetensors=True).eval()
-    embeddings = encoder(**tokens).last_hidden_state
+    if device == "cuda":
+        # Stream the encoder one layer at a time. CPU BF16 emulation can be
+        # extremely slow on laptops without hardware BF16 instructions.
+        from accelerate import cpu_offload
+        cpu_offload(encoder, execution_device=torch.device("cuda:0"))
+        tokens = tokens.to("cuda:0")
+    embeddings = encoder(**tokens).last_hidden_state.cpu()
     del encoder
     gc.collect()
+    if device == "cuda":
+        torch.cuda.empty_cache()
     if not torch.isfinite(embeddings).all():
         raise ValueError("Invalid text embedding")
     print("Loading video model", flush=True)

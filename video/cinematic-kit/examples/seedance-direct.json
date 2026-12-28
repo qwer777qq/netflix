@@ -1,0 +1,7 @@
+{
+  "prompt": "A single red tram approaches a quiet snow-covered station.",
+  "duration": 5,
+  "ratio": "16:9",
+  "resolution": "1080p",
+  "direction": {"mode":"tracking","lighting":"Low winter sun reflecting off the rails."}
+}

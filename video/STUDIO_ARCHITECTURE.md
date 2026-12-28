@@ -1,11 +1,22 @@
 # 넷플릭스 — 숏폼·롱폼 제작 아키텍처
 
+[생성·원본 부분 편집·동작 검수 실행법](GENERATION.md) · [공개 결과물 관찰 근거](cinematic-kit/references/motion-benchmarks.md)
+
 공개 생성 서비스의 작업 흐름과 오픈소스 실행 계약을 분석해 만든 중립형 제작 계층이다. Netflix 공식 제품이나 Higgsfield/Seedance 비공개 모델 복제본이 아니다.
 
 ```mermaid
 flowchart TD
  R[요청·원본·사실 근거] --> P[장면·카메라·광원·원고·템플릿]
- P --> G[원본 / 완료 생성 파일 / 선택 Wan / HF API 계약]
+ P --> D[장면별 주체·행동·광원·카메라·보존 조건]
+ D --> L[로컬 LTX / GitHub CPU]
+ D --> B[선택 실행 BytePlus Seedance 2.6]
+ L --> Q[프레임 변화·광류·정지 구간과 후보 검수]
+ B --> Q
+ Q --> G[검토할 영상 파일]
+ P --> G
+ L --> E[원본 구간·영역 합성 후 외부 픽셀과 오디오 비교]
+ E --> G
+ G --> F[중앙 미러링·실제 증빙·발화별 단계 강조]
  P --> V[음성 파일 / ElevenLabs / F5 / Chatterbox]
  V --> T[사진+음성 → 로컬 SadTalker]
  G --> C[숏폼 또는 중앙 미러링 롱폼 조립]

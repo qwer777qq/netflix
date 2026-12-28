@@ -5,11 +5,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from video import seedance, create, edit, audition, benchmark
+from video import seedance, create, edit, audition, benchmark, focus
 from video.workflow import local_video, pipeline, media
 
 
 class MotionContracts(unittest.TestCase):
+    def test_focus_timing(self):
+        with self.assertRaisesRegex(ValueError, "Allow time"):
+            focus.validate(dict(evidence=dict(file="proof.png", credit="source")))
+        with self.assertRaises(ValueError):
+            focus.validate(dict(captions=[[0, 2, "first"], [1, 3, "second"]]))
+
     def test_beat_instructions_reach_only_the_intended_shot(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
@@ -120,6 +126,15 @@ class MotionMedia(unittest.TestCase):
                     file,
                 ]
             )
+
+    def test_focus_renders_video_and_audio(self):
+        path = self.base / "focus.json"
+        pipeline.save(path, dict(video="action.mp4", audio="action.mp4",
+                                 duration=0.6, cues=[[0.1, "Test"]], captions=[]))
+        output = focus.run(path, self.base / "lesson")
+        result = media.probe(output)
+        self.assertTrue(result["audio"])
+        self.assertAlmostEqual(result["duration"], 0.6, delta=0.05)
 
     def test_source_restored_outside_rectangle_and_interval(self):
         req = self.base / "edit.json"

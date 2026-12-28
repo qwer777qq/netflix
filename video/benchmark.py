@@ -184,7 +184,7 @@ if __name__ == "__main__":
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--rate", type=int, default=8)
     p.add_argument(
-        "--mode", choices=("natural", "action", "tracking", "locked"), default="natural"
+        "--mode", choices=("natural", "action", "tracking", "locked", "product", "dialogue", "portrait"), default="natural"
     )
     p.add_argument("--strict", action="store_true")
     args = p.parse_args()
