@@ -1,5 +1,17 @@
 # 로컬 립싱크와 피사체 추적
 
+## 실제 강의의 표정과 제스처 유지
+
+본인의 승인된 녹화에서 얼굴과 손, 어깨가 한 화면에 담긴 구간을 선택한다. 아래 설치를 마친 뒤 저장소 루트에서 실행한다. 좌표는 1920×1080 녹화의 오른쪽 아래 480×270 웹캠 예시다. 원본의 124.5초에 나타나는 손짓을 강의의 4.5초에 두려면 구간 전체를 120초부터 가져온다. 손만 따로 잘라 붙이거나 눈 깜빡임을 반복하지 않는다.
+
+```powershell
+& $py -m video.live_take media/lecture.mp4 --crop 1440 810 480 270 --duration 12 --gesture-at 124.5 --cue-at 4.5 --measure-python $face --consent --out output/take01
+```
+
+- 원음이 기본이다. 손짓 기준이 없으면 두 시간 대신 `--start 120`을 쓴다. 1.6~30초, 25fps 정수 프레임 길이로 준비한다.
+- 새 대사에는 같은 길이의 음성과 아래의 MuseTalk·SyncNet 파일을 지정한다. 추가 옵션은 `--audio media/voice.wav --weights weights/musetalk --module engines/syncnet/SyncNetModel.py --syncnet weights/syncnet_v2.model`이다. 입 주변만 다시 합성한다. 손이 입술을 가릴 가능성이 감지되거나 지정한 시점에 손을 찾지 못하면 더빙을 중단한다. 검출에는 누락과 오탐이 가능하다.
+- 기존 강의 레시피에 `"performances":[{"section":"intro","receipt":"output/take01/take.json"}]`을 넣는다. 해당 절의 audio.mode는 none, presenter_video는 null, 전체 배속은 1로 둔다. 중앙 시연은 원래 소스를 유지하고 강사 칸과 음성만 이 파일에서 읽는다. 원본과 생성 결과는 검토용이며 자동 승인이 아니다.
+
 [Higgsfield Lipsync Studio](https://higgsfield.ai/lipsync-studio)의 공개 입력 흐름을 참고했다. 사진으로 말하는 장면 만들기, 기존 영상과 발화 맞추기, 별도 음성 넣기를 나누고, [공식 설명](https://higgsfield.ai/creator-hub/help-center/ai-models/how-do-i-use-lipsync-voiceover-and-aspect-ratios)에 나온 모델 선택 단계를 로컬 후보 비교로 구현했다. 이 경로에는 Higgsfield 연결이나 계정이 필요 없다. Meta Muse Video 2와 Tencent Music의 MuseTalk 1.5는 서로 다른 모델이다.
 
 ## 무엇부터 실행할까

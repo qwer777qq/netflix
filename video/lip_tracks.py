@@ -1,6 +1,7 @@
 """Optional isolated MediaPipe worker. Store geometry locally, never send frames."""
 
 import argparse
+import contextlib
 from pathlib import Path
 
 import cv2
@@ -9,24 +10,54 @@ import numpy as np
 from .workflow import media, pipeline
 
 
-def measure(path):
+def performance(pts, palms, w, h, center, span):
+    """Report gestures without pasting or synthesizing any hands or eyelids."""
+    def length(a, b):
+        return float(np.linalg.norm(pts[a] - pts[b]))
+
+    across = pts[263] - pts[33]
+    # Use an expanded ellipse so a fingertip near the feather also blocks a dub.
+    scale = np.array([span * 1.10, span * .76])
+    blocked = False
+    for palm in palms:
+        pixels = np.array([(p.x * w, p.y * h) for p in palm.landmark])
+        hull = cv2.convexHull(((pixels - center) / scale).astype(np.float32))
+        if cv2.pointPolygonTest(hull, (0., 0.), True) >= -1:
+            blocked = True
+    return dict(
+        hands=len(palms), mouth_covered=blocked,
+        eyes=.5 * (length(159, 145) / max(length(33, 133), 1)
+                   + length(386, 374) / max(length(362, 263), 1)),
+        roll=float(np.degrees(np.arctan2(across[1], across[0]))),
+    )
+
+
+def measure(path, with_performance=False):
     import mediapipe as mp
 
     clip = cv2.VideoCapture(str(path))
     rows = []
     try:
-        with mp.solutions.face_mesh.FaceMesh(
-            static_image_mode=True,
-            max_num_faces=2,
-            refine_landmarks=True,
-            min_detection_confidence=0.60,
-        ) as detector:
+        with contextlib.ExitStack() as stack:
+            hands = None
+            if with_performance:
+                hands = stack.enter_context(mp.solutions.hands.Hands(
+                    max_num_hands=2, min_detection_confidence=.45,
+                    min_tracking_confidence=.5,
+                ))
+            detector = stack.enter_context(mp.solutions.face_mesh.FaceMesh(
+                static_image_mode=True,
+                max_num_faces=2,
+                refine_landmarks=True,
+                min_detection_confidence=0.60,
+            ))
             while True:
                 ok, frame = clip.read()
                 if not ok:
                     break
                 h, w = frame.shape[:2]
-                result = detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                result = detector.process(rgb)
                 if len(result.multi_face_landmarks or []) != 1:
                     raise ValueError(f"Need one clear face at frame {len(rows)}")
                 pts = np.array(
@@ -72,6 +103,9 @@ def measure(path):
                         "opening": ratio,
                     }
                 )
+                if hands is not None:
+                    palms = hands.process(rgb).multi_hand_landmarks or []
+                    rows[-1].update(performance(pts, palms, w, h, (cx, cy), span))
     finally:
         clip.release()
     if not rows:
@@ -83,7 +117,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("clip", type=Path)
     p.add_argument("dest", type=Path)
+    p.add_argument("--performance", action="store_true")
     args = p.parse_args()
     if args.dest.exists():
         p.error("Choose an unused report name")
-    pipeline.save(args.dest, measure(args.clip))
+    pipeline.save(args.dest, measure(args.clip, args.performance))

@@ -12,8 +12,25 @@ from . import job_lock, lecture, pipeline, presenter, shortform, spec, cinema, l
 def template(format="lecture"):
     if format not in ("lecture","shortform"):raise ValueError("Unsupported format")
     return {"version":1,"format":format,"composition":"composition.json",
-            "presenters":[],"scenes":[],"mastering":None,"motion_required":True,
+            "presenters":[],"performances":[],"scenes":[],"mastering":None,"motion_required":True,
             "notes":"Optional presenters: [{section: intro, job: presenter.json}]. Static cards plus TTS are not a final video."}
+
+
+def bind_performance(section, receipt):
+    """Use one continuous performance, including its matching dialogue."""
+    take = pipeline.read(receipt)
+    if take.get("status") != "awaiting_review" or take.get("fps") != 25:
+        raise ValueError("Incomplete live take")
+    clip = pipeline.local_file(receipt.parent, take["file"])
+    if not clip.is_relative_to(receipt.parent) or media.sha256(clip) != take["sha256"]:
+        raise ValueError("Unexpected or changed camera take")
+    duration = take["frames"] / 25
+    if section.get("presenter_video") or section["audio"]["mode"] != "none":
+        raise ValueError("Leave presenter_video empty and audio.mode=none for a live take")
+    if section.get("duration") is not None and abs(section["duration"] - duration) > .001:
+        raise ValueError("Match the section to the whole take")
+    section.update(duration=duration, presenter_video={"file":str(clip), "start":0},
+                   audio={"mode":"file","file":str(clip),"start":0,"end":None})
 
 
 def run(path,out):
@@ -41,6 +58,18 @@ def run(path,out):
         if s["audio"].get("file"):s["audio"]["file"]=str((cb/s["audio"]["file"]).resolve())
         if s.get("presenter_video"):s["presenter_video"]["file"]=str((cb/s["presenter_video"]["file"]).resolve())
     sections={s["id"]:s for s in d["sections"]};seen=set();jobs=[]
+    if not isinstance(raw["performances"], list):
+        raise ValueError("performances must be a list")
+    for item in raw["performances"]:
+        spec.fields(item, ("section", "receipt"), "performance binding")
+        sid = item.get("section")
+        if raw["format"] != "lecture" or sid not in sections or sid in seen:
+            raise ValueError("Use a unique lecture section for each live take")
+        if d["output"]["speed"] != 1:
+            raise ValueError("Keep the live performance at its recorded speed")
+        receipt = pipeline.local_file(base, spec.text(item.get("receipt"), "receipt"))
+        bind_performance(sections[sid], receipt)
+        seen.add(sid)
     for item in raw["presenters"]:
         spec.fields(item,("section","job"),"presenter binding")
         sid=item.get("section")
