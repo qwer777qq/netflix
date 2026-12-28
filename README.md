@@ -4,6 +4,8 @@
 
 ## 바로 보기
 
+- [로컬 립싱크와 피사체 추적](video/LOCAL_DIRECTOR.md) · 25fps 단일 인물 · 원음 보존 · 영상별 시차 비교 · 이동 경로를 반영한 재생성
+
 **문장으로 영상 뽑기** · [GitHub에서 생성](https://github.com/qwer777qq/netflix/actions/workflows/generate-video.yml) · [로컬 설치와 명령어](video/GENERATION.md) · [실제 화면 비교 기록](video/cinematic-kit/references/motion-benchmarks.md)
 
 본인 저장소로 Fork한 뒤 Actions → Generate video → Run workflow에서 공개해도 되는 장면을 영어로 입력합니다. 비율, 시드, 동작, 카메라, 조명을 지정합니다. 완료 후 Artifacts → video에서 MP4와 동작 보고서를 받습니다. 처음에는 quick으로 확인하세요. 공개 실행에 개인 사진·음성·비밀값을 넣지 마세요.
