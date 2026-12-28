@@ -18,7 +18,7 @@ def template():
             "prompt": "Snow falls across a quiet canal at blue hour. Golden reflections ripple on the dark water. Slow forward tracking shot.",
             "negative": "static frame, text, watermark, distortion, low quality, flicker",
             "first": None, "last": None, "extend": None,
-            "width": 512, "height": 320, "frames": 49, "fps": 24,
+            "width": 512, "height": 288, "frames": 49, "fps": 24,
             "steps": 30, "guidance": 3.0, "seed": 42}
 
 

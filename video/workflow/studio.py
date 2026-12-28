@@ -6,13 +6,13 @@ provider substitution. Generation assets retain their own reusable receipts.
 import copy
 from pathlib import Path
 
-from . import job_lock, lecture, pipeline, presenter, shortform, spec, cinema
+from . import job_lock, lecture, pipeline, presenter, shortform, spec, cinema, local_video
 
 
 def template(format="lecture"):
     if format not in ("lecture","shortform"):raise ValueError("Unsupported format")
     return {"version":1,"format":format,"composition":"composition.json",
-            "presenters":[],"mastering":None,"motion_required":True,
+            "presenters":[],"scenes":[],"mastering":None,"motion_required":True,
             "notes":"Optional presenters: [{section: intro, job: presenter.json}]. Static cards plus TTS are not a final video."}
 
 
@@ -51,10 +51,43 @@ def run(path,out):
         check=presenter.preflight(job)
         if not check["ready"]:raise ValueError(f"Presenter preflight blocked for section {sid}; run presenter-check")
         jobs.append((sid,job))
+    if not isinstance(raw["scenes"],list):
+        raise ValueError("scenes must be a list")
+    scenes={}
+    for binding in raw["scenes"]:
+        spec.fields(binding, ("section","job","continue_previous"), "scene binding")
+        sid=binding.get("section")
+        if sid not in sections or sid in scenes or (sid in seen and raw["format"]=="shortform"):
+            raise ValueError("Unknown, duplicate or conflicting scene binding")
+        s=sections[sid]
+        if s["audio"]["mode"]=="source" and sid not in seen:
+            raise ValueError("Local scenes are silent. Use file or none for audio")
+        cont=binding.get("continue_previous",False)
+        if type(cont) is not bool:
+            raise ValueError("continue_previous must be boolean")
+        spec.text(binding.get("job"), "scene.job")
+        job=pipeline.local_file(base,binding["job"])
+        request=local_video.prepare(job)
+        if cont and (request["first"] or request["extend"]):
+            raise ValueError("Previous clip conflicts with first/extend")
+        scenes[sid]=(job,cont,request)
+    previous=None
     for sid,s in sections.items():
+        if sid in scenes:
+            job,cont,request=scenes[sid]
+            if cont and (previous not in scenes or sections[previous].get("duration") is not None
+                         or previous in seen or sections[previous]["audio"]["mode"]!="none"):
+                raise ValueError("Continue only from an untrimmed generated section")
+            v=s["screen"]
+            if v["kind"]!="video" or v.get("crop") or v.get("start") or v.get("end") is not None:
+                raise ValueError("Generated screens require an untrimmed video slot")
+            if s.get("duration") and s["duration"] > request["frames"]/request["fps"]+.01:
+                raise ValueError("Generate more frames to cover the section duration")
+            local_video.check(request)
+        previous=sid
         if s["screen"]["kind"]!="video" and not s.get("presenter_video") and sid not in seen:
             raise ValueError("Static card plus TTS rejected; supply moving video or a generated presenter")
-        if raw["format"]=="lecture" or sid not in seen:pipeline.local_file(cb,s["screen"]["file"])
+        if sid not in scenes and (raw["format"]=="lecture" or sid not in seen):pipeline.local_file(cb,s["screen"]["file"])
         if sid not in seen and s["audio"]["mode"]=="file":pipeline.local_file(cb,s["audio"]["file"])
     out=Path(out).resolve()
     if out.exists():raise FileExistsError("Use a new studio output; generation stages can be resumed separately")
@@ -62,6 +95,16 @@ def run(path,out):
         record={"status":"running","recipe":raw,"published":False,"generation":[]}
         pipeline.save(out/"studio.json",record)
         try:
+            previous_clip=None
+            for sid,s in sections.items():
+                if sid in scenes:
+                    job,cont,_=scenes[sid]
+                    source=previous_clip if cont else None
+                    target=out/"scenes"/sid
+                    previous_clip=local_video.run(job,target,source)
+                    s["screen"]["file"]=str(previous_clip)
+                    record["generation"].append({"section":sid,"manifest":str(target/"scene.json")})
+                    pipeline.save(out/"studio.json",record)
             for sid,job in jobs:
                 target=out/"generation"/sid
                 clip=presenter.run(job,target)

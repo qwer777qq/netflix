@@ -13,8 +13,12 @@ on:
         default: landscape
       quality:
         type: choice
-        options: [quick, standard]
-        default: quick
+        options: [quick, standard, detail]
+        default: standard
+      seed:
+        type: string
+        default: '42'
+        description: 'Seed (0 to 4294967295)'
 permissions:
   contents: read
 jobs:
@@ -44,15 +48,17 @@ jobs:
           PROMPT: ${{ inputs.prompt }}
           SHAPE: ${{ inputs.shape }}
           QUALITY: ${{ inputs.quality }}
+          SEED: ${{ inputs.seed }}
         run: |
           python - <<'PY'
           import os
           from video.workflow import local_video, pipeline
           job = local_video.template()
-          w,h,n,steps = (320,192,25,16) if os.environ["QUALITY"]=="quick" else (512,320,49,30)
+          w,h,n,steps = {"quick": (320,192,25,16), "standard": (512,288,49,30),
+                         "detail": (768,448,73,40)}[os.environ["QUALITY"]]
           if os.environ["SHAPE"] == "portrait":
               w,h = h,w
-          job.update(device="cpu",width=w,height=h,frames=n,steps=steps,prompt=os.environ["PROMPT"])
+          job.update(device="cpu",width=w,height=h,frames=n,steps=steps,prompt=os.environ["PROMPT"],seed=int(os.environ["SEED"]))
           pipeline.save("scene.json", local_video.validate(job))
           PY
       - name: Install and verify pinned weights

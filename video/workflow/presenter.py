@@ -23,7 +23,8 @@ def template():
             "voice": {"mode": "file", "file": "media/voice.wav", "text": "",
                       "model": "eleven_v3", "language": "ko", "expected_name": None},
             "engine": {"name": "sadtalker", "repo": "engines/SadTalker", "python": "engines/SadTalker/.venv/Scripts/python.exe",
-                       "size": 256, "batch_size": 1, "cpu": False}}
+                       "size": 256, "batch_size": 1, "cpu": False,
+                       "motion_reference": None, "expression_scale": 1.0}}
 
 
 def validate(d):
@@ -46,6 +47,9 @@ def validate(d):
     if e.get("size") not in (256, 512) or type(e.get("batch_size")) is not int or not 1 <= e["batch_size"] <= 8:
         raise ValueError("Use size 256/512 and batch_size 1..8")
     if type(e.get("cpu")) is not bool: raise ValueError("engine.cpu must be boolean")
+    spec.number(e.get("expression_scale", 1.0), "engine.expression_scale", 0.1, 2)
+    if e.get("motion_reference") is not None:
+        spec.text(e["motion_reference"], "engine.motion_reference")
     return d
 
 
@@ -90,6 +94,7 @@ def preflight(path):
               repo/"checkpoints/mapping_00109-model.pth.tar", repo/"gfpgan/weights/alignment_WFLW_4HG.pth",
               repo/"gfpgan/weights/detection_Resnet50_Final.pth",py,base/d["image"]]
     if d["voice"]["mode"]=="file": required.append(base/d["voice"]["file"])
+    if e.get("motion_reference"): required.append(base/e["motion_reference"])
     missing=[str(p) for p in required if not p.is_file() or not p.stat().st_size]
     env={k:bool(os.environ.get(k)) for k in ("ELEVENLABS_API_KEY","ELEVENLABS_VOICE_ID")}
     dependency=None
@@ -179,11 +184,16 @@ def _run(path, out, voice_only=False):
     pipeline.save(jobfile,d)
     portrait=pipeline.local_file(base,d["image"])
     image_hash=media.sha256(portrait)
+    ref=d["engine"].get("motion_reference")
+    motion=pipeline.local_file(base, ref) if ref else None
+    ref_hash=media.sha256(motion) if motion else None
     manifest=out/"manifest.json"
     if manifest.exists():
         old=pipeline.read(manifest)
         if old.get("image_sha256")!=image_hash: raise ValueError("Portrait changed; choose a new output directory")
+        if old.get("motion_sha256") != ref_hash: raise ValueError("Motion reference changed; use a new output")
         if old.get("status")=="completed":
+            voice(d, base, out)
             result=out/old["file"]
             if media.sha256(result)!=old["sha256"]: raise ValueError("Presenter artifact changed")
             return result
@@ -192,7 +202,7 @@ def _run(path, out, voice_only=False):
         if not check["ready"]: raise ValueError("Local presenter runtime is not ready; see preflight.json")
     sound=voice(d,base,out)
     if voice_only: return sound
-    state={"status":"running","engine":"sadtalker","image_sha256":image_hash,
+    state={"status":"running","engine":"sadtalker","image_sha256":image_hash,"motion_sha256":ref_hash,
            "audio_sha256":media.sha256(sound),"higgsfield_calls":0,"higgsfield_credits":0,"local_inference_charge":0,
            "voice_charge":pipeline.read(out/"voice-state.json").get("provider_charge","not_measured"),
            "visual_review":"pending","direct_listening":False,"lip_sync_review":"pending"}
@@ -213,8 +223,17 @@ def _run(path, out, voice_only=False):
          "--result_dir",str(result_dir),"--checkpoint_dir",str(repo/"checkpoints"),"--preprocess","full",
          "--size",str(e["size"]),"--batch_size",str(e["batch_size"])]
     if e["cpu"]: cmd.append("--cpu")
-    pipeline.save(out/"engine-command.json",cmd)
+    cmd.extend(["--expression_scale", str(e.get("expression_scale", 1.0))])
     try:
+        if motion:
+            duration=audio_duration(sound)
+            if media.probe(motion)["duration"] + .04 < duration:
+                raise ValueError("Motion reference is shorter than narration")
+            driver=runtime_root/"driver.mp4"
+            media.run(["ffmpeg","-v","error","-xerror","-i",motion,"-t",str(duration),
+                       "-an","-vf","fps=25","-c:v","libx264","-crf","16",driver])
+            cmd.extend(["--ref_pose", str(driver), "--ref_eyeblink", str(driver)])
+        pipeline.save(out/"engine-command.json",cmd)
         with (work/"inference.log").open("wb") as log:
             r=subprocess.run(cmd,cwd=repo,stdout=log,stderr=subprocess.STDOUT,timeout=1800)
         if r.returncode: raise RuntimeError("Local inference failed; see engine-results inference.log")
