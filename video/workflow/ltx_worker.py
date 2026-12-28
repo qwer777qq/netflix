@@ -56,7 +56,11 @@ def generate(request):
         vae=load(AutoencoderKLLTXVideo, "vae"),
         transformer=load(LTXVideoTransformer3DModel, "transformer"))
     if device == "cuda":
-        if torch.cuda.mem_get_info()[0] < (5500 << 20):
+        free, total = torch.cuda.mem_get_info()
+        conditioned = any(request.get(k) for k in ("first", "last", "reference_video"))
+        # Reference encoding also loads the VAE before the diffusion loop.
+        # On 8 GB devices leave space for its buffers and the desktop compositor.
+        if free < (5500 << 20) or (conditioned and total <= (8192 << 20)):
             print("Low free VRAM: sequential CPU offload",flush=True)
             pipe.enable_sequential_cpu_offload()
         else:

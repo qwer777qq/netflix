@@ -67,6 +67,10 @@ python -m video.edit edit.json --patch my-generated.mp4 --out output/insert
 
 첫 명령은 지정 구간을 추출하고 원본 영상 조건으로 다시 생성해 합성한다. 두 번째는 이미 있는 영상을 합성한다. box는 짝수 픽셀의 x·y·폭·높이이며 null이면 전체 화면이다. 시간 구간은 시작 포함 끝 제외, 0.4~10초다. 고정 영역만 보호하므로 화면을 가로지르는 사람을 자동 추적하지 않는다. 입력은 회전 없는 8비트 SDR yuv420p다. 편집 후 영역 밖 디코딩 픽셀과 나머지 시간, 오디오 패킷, 길이, 실제 변화 여부를 비교한다. 결과는 무손실 x264 작업 파일이므로 배포용 변환 뒤 재검수가 필요하다.
 
+## GPU 메모리
+
+CUDA 추론은 텍스트 인코더를 한 층씩 처리한다. 여유 메모리가 5500 MiB 미만이거나 전체 메모리 8 GiB 이하에서 참조 이미지·영상을 사용할 때는 영상 모델도 순차적으로 올린다. 모델 전체가 올라가는 방식보다 느릴 수 있다. 첫 시험은 33프레임과 24스텝으로 시작해 실제 성능을 확인한다. CPU 메모리와 GPU 사용량에 따라 실행 시간이 달라진다.
+
 ## 선택 연결
 
 [BytePlus Seedance 2.6](https://docs.byteplus.com/en/docs/modelark/seedance-2-6)의 [작업 요청 API](https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api)를 별도 CLI에 구현했다. 로컬·Actions는 이를 자동 호출하지 않는다. `python -m video.seedance video/cinematic-kit/examples/seedance-direct.json --out output/direct --check`로 전송 없이 검사한다. 사용 가능한 계정과 비용을 확인한 운영자만 ARK_API_KEY를 환경에서 제공하고 --check를 --allow-paid로 바꾼다. 확인이 불분명하면 새 작업을 다시 만들지 말고 공급사에서 기존 작업을 조회한다. 동일 요청과 출력 경로를 유지해야 중복 제출이 방지된다. 유료 실호출 검증은 미완료다.
