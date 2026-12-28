@@ -14,6 +14,11 @@ def main(argv=None):
         if hasattr(stream,"reconfigure"):stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="중립형 숏폼·롱폼: 준비 → 선택적 음성·인물 생성 → 실제 자산 조립 → 검수. 자동 게시 없음.")
     sub = p.add_subparsers(dest="command", required=True)
+    for action in ("scene-init", "scene-check", "scene-run"):
+        scene = sub.add_parser(action, help="Offline LTX text/image to video")
+        scene.add_argument("job", type=Path)
+        if action == "scene-run":
+            scene.add_argument("--out", type=Path, required=True)
     init = sub.add_parser("init", help="중립형 작업 JSON 생성")
     init.add_argument("job", type=Path)
     init.add_argument("--mode", choices=["motion_edit", "source_clip"], default="motion_edit")
@@ -66,7 +71,18 @@ def main(argv=None):
         sp.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
     try:
-        if a.command in ("voice-audit","voice-audition"):
+        if a.command.startswith("scene-"):
+            from . import local_video
+            if a.command == "scene-init":
+                a.job.parent.mkdir(parents=True, exist_ok=True)
+                with a.job.open("x", encoding="utf8") as f:
+                    json.dump(local_video.template(), f, ensure_ascii=False, indent=2)
+                result = a.job
+            elif a.command == "scene-check":
+                result = json.dumps(local_video.check(local_video.prepare(a.job), deep=True))
+            else:
+                result = local_video.run(a.job, a.out)
+        elif a.command in ("voice-audit","voice-audition"):
             from . import voice_quality
             if a.command=="voice-audit":
                 if a.out.exists():raise FileExistsError("Use a new audit output")

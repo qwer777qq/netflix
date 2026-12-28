@@ -1,0 +1,72 @@
+name: Generate video
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: 'Public English scene prompt. No private information.'
+        required: true
+        type: string
+        default: 'Snow falls across a quiet canal at blue hour. Golden reflections ripple on dark water. Slow forward tracking shot.'
+      shape:
+        type: choice
+        options: [landscape, portrait]
+        default: landscape
+      quality:
+        type: choice
+        options: [quick, standard]
+        default: quick
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      PYTHONUNBUFFERED: '1'
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.11'
+      - name: Install CPU runtime
+        run: |
+          df -h .
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir -r video/requirements-ltx.txt
+      - name: Prepare public request
+        env:
+          PROMPT: ${{ inputs.prompt }}
+          SHAPE: ${{ inputs.shape }}
+          QUALITY: ${{ inputs.quality }}
+        run: |
+          python - <<'PY'
+          import os
+          from video.workflow import local_video, pipeline
+          job = local_video.template()
+          w,h,n,steps = (320,192,25,16) if os.environ["QUALITY"]=="quick" else (512,320,49,30)
+          if os.environ["SHAPE"] == "portrait":
+              w,h = h,w
+          job.update(device="cpu",width=w,height=h,frames=n,steps=steps,prompt=os.environ["PROMPT"])
+          pipeline.save("scene.json", local_video.validate(job))
+          PY
+      - name: Install and verify pinned weights
+        run: python video/download_ltx.py weights/ltx
+      - name: Generate and fully decode MP4
+        run: python -m video.workflow scene-run scene.json --out output
+      - name: Render diagnostics
+        if: failure()
+        run: tail -n 50 output/inference.log || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: video
+          path: |
+            output/scene.mp4
+            output/scene.json
+          if-no-files-found: error
+          retention-days: 7
