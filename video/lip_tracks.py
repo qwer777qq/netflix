@@ -8,6 +8,7 @@ import cv2
 import numpy as np
 
 from .workflow import media, pipeline
+from .portrait_guard import geometry, profile, reference_check
 
 
 def performance(pts, palms, w, h, center, span):
@@ -103,6 +104,7 @@ def measure(path, with_performance=False):
                         "opening": ratio,
                     }
                 )
+                rows[-1].update(geometry(frame, pts))
                 if hands is not None:
                     palms = hands.process(rgb).multi_hand_landmarks or []
                     rows[-1].update(performance(pts, palms, w, h, (cx, cy), span))
@@ -110,7 +112,25 @@ def measure(path, with_performance=False):
         clip.release()
     if not rows:
         raise ValueError("No video frames")
-    return {"sha256": media.sha256(path), "frames": rows}
+    return {"sha256": media.sha256(path), "frames": rows, "portrait": profile(rows)}
+
+
+def still(path):
+    import mediapipe as mp
+
+    frame = cv2.imdecode(np.fromfile(str(path), dtype=np.uint8), cv2.IMREAD_COLOR)
+    if frame is None:
+        raise ValueError("Cannot read the original portrait")
+    h, w = frame.shape[:2]
+    with mp.solutions.face_mesh.FaceMesh(
+        static_image_mode=True, max_num_faces=2, refine_landmarks=True,
+        min_detection_confidence=.60,
+    ) as detector:
+        faces = detector.process(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)).multi_face_landmarks
+        if len(faces or []) != 1:
+            raise ValueError("Choose a reference photo with one clear face")
+        pts = np.array([(p.x*w, p.y*h) for p in faces[0].landmark])
+    return geometry(frame, pts)
 
 
 if __name__ == "__main__":
@@ -118,7 +138,12 @@ if __name__ == "__main__":
     p.add_argument("clip", type=Path)
     p.add_argument("dest", type=Path)
     p.add_argument("--performance", action="store_true")
+    p.add_argument("--reference", type=Path, help="Authorized portrait for shape comparison")
     args = p.parse_args()
     if args.dest.exists():
         p.error("Choose an unused report name")
-    pipeline.save(args.dest, measure(args.clip, args.performance))
+    report = measure(args.clip, args.performance)
+    if args.reference:
+        report["reference_sha256"] = media.sha256(args.reference)
+        report["comparison"] = reference_check(still(args.reference), report["frames"])
+    pipeline.save(args.dest, report)

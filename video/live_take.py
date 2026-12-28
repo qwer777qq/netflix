@@ -55,7 +55,7 @@ def prepare(a):
             media.run(["ffmpeg", "-v", "error", "-xerror", "-n", "-ss", start,
                        "-i", src, "-t", a.duration, "-map", "0:v:0", *audio,
                        "-vf", f"crop={w}:{h}:{x}:{y},fps=25,setsar=1",
-                       "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p",
+                       "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p",
                        "-map_metadata", "-1", cam])
             track = out / "performance.json"
             subprocess.run([str(a.measure_python.resolve(strict=True)), "-m",
@@ -65,8 +65,11 @@ def prepare(a):
             rows = data["frames"]
             if len(rows) != frames or media.sha256(cam) != data["sha256"]:
                 raise ValueError("Camera frames missing or changed")
+            state["portrait"] = data["portrait"]
             state["motion"] = summarize(rows, a.cue_at)
             pipeline.save(receipt, state)
+            if any(state["portrait"][key] for key in ("head_jump", "proportion_jump", "soft_runs")):
+                raise ValueError("Check camera focus or landmark jumps in take.json")
             chosen = cam
             if a.audio:
                 if state["motion"]["covered_frames"]:
@@ -85,7 +88,14 @@ def prepare(a):
                 selection = lip_auto.run(options)
                 if not selection:
                     raise ValueError("No suitable dub. Original performance left intact.")
-                chosen = folder / selection
+                candidate = (folder / selection).parent
+                report = pipeline.read(candidate / "report.json")
+                chosen = candidate / "master.mp4"
+                if (not report["portrait"]["passed"] or not report["protected_master_match"]
+                        or media.sha256(chosen) != report["master_sha256"]):
+                    raise ValueError("Dub master failed the portrait check")
+                state["protection"] = report["protection"]
+                state["dub_check"] = report["portrait"]
             result = media.probe(chosen)
             if (not result["audio"] or result["audio_duration"] is None
                     or abs(result["audio_duration"] - a.duration) > .045):

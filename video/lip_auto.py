@@ -15,6 +15,7 @@ def select(baseline, candidates):
         if (
             not tech["decode"]
             or not tech["protected_master_match"]
+            or ("portrait" in tech and not tech["portrait"]["passed"])
             or tech["after"]["motion_warning"]
             or stats["median_minus_min"] < 1
             or abs(stats["ms"]) > 40

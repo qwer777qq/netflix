@@ -4,6 +4,9 @@ One output directory per attempt. No app automation, publishing or hidden
 provider substitution. Generation assets retain their own reusable receipts.
 """
 import copy
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 from . import job_lock, lecture, pipeline, presenter, shortform, spec, cinema, local_video, uhd, media
@@ -25,6 +28,9 @@ def bind_performance(section, receipt):
     clip = pipeline.local_file(receipt.parent, take["file"])
     if not clip.is_relative_to(receipt.parent) or media.sha256(clip) != take["sha256"]:
         raise ValueError("Unexpected or changed camera take")
+    portrait = take.get("portrait", {})
+    if any(portrait.get(key) for key in ("head_jump", "proportion_jump", "soft_runs")):
+        raise ValueError("Select a stable, in-focus performance")
     duration = take["frames"] / 25
     if section.get("presenter_video") or section["audio"]["mode"] != "none":
         raise ValueError("Leave presenter_video empty and audio.mode=none for a live take")
@@ -32,6 +38,30 @@ def bind_performance(section, receipt):
         raise ValueError("Match the section to the whole take")
     section.update(duration=duration, presenter_video={"file":str(clip), "start":0},
                    audio={"mode":"file","file":str(clip),"start":0,"end":None})
+    return portrait.get("head_median_px")
+
+
+def measure_runtime():
+    # Use the isolated face runtime when configured. Do not install software or
+    # silently substitute a different model for a missing dependency.
+    python = os.environ.get("NETFLIX_FACE_PYTHON") or sys.executable
+    media.run([python, "-c", "import cv2, mediapipe as mp; mp.solutions.face_mesh.FaceMesh"])
+    return python
+
+
+def check_portrait(python, job, clip, target):
+    cfg = pipeline.read(job)
+    image = pipeline.local_file(job.parent, cfg["image"])
+    audit = target / "portrait.json"
+    subprocess.run([python, "-m", "video.lip_tracks", str(clip), str(audit),
+                    "--reference", str(image)], check=True, timeout=1800)
+    metrics = pipeline.read(audit)
+    signed = pipeline.read(target / "manifest.json")
+    if (signed["image_sha256"] != metrics["reference_sha256"]
+            or signed["sha256"] != metrics["sha256"]
+            or not metrics["comparison"]["passed"]):
+        raise ValueError("Portrait geometry or texture changed. Inspect portrait.json")
+    return metrics["portrait"]["head_median_px"]
 
 
 def run(path,out):
@@ -67,6 +97,7 @@ def run(path,out):
         if s["audio"].get("file"):s["audio"]["file"]=str((cb/s["audio"]["file"]).resolve())
         if s.get("presenter_video"):s["presenter_video"]["file"]=str((cb/s["presenter_video"]["file"]).resolve())
     sections={s["id"]:s for s in d["sections"]};seen=set();jobs=[]
+    head_sizes = {}
     if not isinstance(raw["performances"], list):
         raise ValueError("performances must be a list")
     for item in raw["performances"]:
@@ -77,14 +108,22 @@ def run(path,out):
         if d["output"]["speed"] != 1:
             raise ValueError("Keep the live performance at its recorded speed")
         receipt = pipeline.local_file(base, spec.text(item.get("receipt"), "receipt"))
-        bind_performance(sections[sid], receipt)
+        size = bind_performance(sections[sid], receipt)
+        if size is not None:
+            head_sizes[sid] = size
         seen.add(sid)
+    face_runtime = None
     for item in raw["presenters"]:
         spec.fields(item,("section","job"),"presenter binding")
         sid=item.get("section")
         if sid not in sections or sid in seen:raise ValueError("Unknown or duplicate presenter section")
         seen.add(sid)
         job=pipeline.local_file(base,item["job"])
+        if uhd.enabled(d["output"]):
+            if pipeline.read(job)["engine"]["size"] < 512:
+                raise ValueError("UHD animated portraits require the 512 checkpoint or a recorded take")
+            if face_runtime is None:
+                face_runtime = measure_runtime()
         # Fail all missing runtime inputs before the first potentially paid voice.
         check=presenter.preflight(job)
         if not check["ready"]:raise ValueError(f"Presenter preflight blocked for section {sid}; run presenter-check")
@@ -146,6 +185,9 @@ def run(path,out):
             for sid,job in jobs:
                 target=out/"generation"/sid
                 clip=presenter.run(job,target)
+                if face_runtime:
+                    measured = check_portrait(face_runtime, job, clip, target)
+                    head_sizes[sid] = measured
                 voice=pipeline.read(target/"voice-state.json")
                 s=sections[sid];s["duration"]=voice["duration"]
                 s["audio"]={"mode":"file","file":str(target/voice["file"]),"start":0,"end":None}
@@ -157,7 +199,8 @@ def run(path,out):
                 record["generation"].append({"section":sid,"manifest":str(target/"manifest.json")})
                 pipeline.save(out/"studio.json",record)
             derived=out/"composition.json";pipeline.save(derived,d)
-            result=engine.render(derived,out/"render")
+            extras = {"head_sizes":head_sizes} if head_sizes else {}
+            result=engine.render(derived,out/"render",**extras)
             final=pipeline.read(result.parent/"manifest.json")
             if master:
                 master=copy.deepcopy(master);master["input"]=str(result)

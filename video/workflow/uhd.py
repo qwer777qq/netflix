@@ -31,12 +31,40 @@ def presenter_box(segments, box):
     for segment in segments:
         if segment["presenter_video"]:
             info = cinema.color_probe(segment["presenter_video"])
-            # The layer is contained without cropping. Limit enlargement to 1.5x.
-            limit = min(limit, 1.5 * max(info["width"]/w, info["height"]/h))
+            # Never enlarge a low-resolution webcam to fill a UHD slot.
+            limit = min(limit, max(info["width"]/w, info["height"]/h))
     cw, ch = int(w * limit / 2) * 2, int(h * limit / 2) * 2
     if min(cw, ch) < 2:
         raise ValueError("Presenter resolution is too small")
     return x + w - cw, y + h - ch, cw, ch
+
+
+def match_heads(segments, box, head_sizes):
+    """One isotropic fit per take, not per-frame zoom. Never crop gestures."""
+    x, y, w, h = box
+    inputs = {}
+    for item in segments:
+        sid = item["section"]["id"]
+        if sid not in head_sizes:
+            continue
+        sw = cinema.color_probe(item["presenter_video"])
+        head = float(head_sizes[sid])
+        if not 0 < head <= sw["width"]:
+            raise ValueError("Invalid camera head measurement")
+        scale = min(1., w/sw["width"], h/sw["height"])
+        inputs[sid] = (head, scale, sw["width"], sw["height"])
+    if not inputs:
+        return {}
+    target = min(head * limit for head, limit, _, _ in inputs.values())
+    fitted = {}
+    for sid, (head, limit, iw, ih) in inputs.items():
+        scale = min(limit, target / head)
+        cw, ch = int(iw * scale / 2)*2, int(ih * scale / 2)*2
+        if min(cw, ch) < 2:
+            raise ValueError("Presenter is too small")
+        # Fixed bottom-right slot centre. Even coordinates avoid chroma shifts.
+        fitted[sid] = [x+2*((w-cw)//4), y+2*((h-ch)//4), cw, ch]
+    return fitted
 
 
 def layer(w, h, is_uhd, presenter=False):

@@ -279,7 +279,7 @@ def inspect_sections(job, base):
 
 
 # @effect
-def render(path, out):
+def render(path, out, *, head_sizes=None):
     from PIL import ImageFont
     job = validate(pipeline.read(path)); base = Path(path).resolve().parent
     font = font_path(job, base)
@@ -299,7 +299,10 @@ def render(path, out):
         o = job["output"]; scale = o["width"]/1920
         high = uhd.enabled(o)
         speaker = [round(n*scale/2)*2 for n in job["layout"]["presenter"]]
+        fitted = {}
         if high:
+            fitted = uhd.match_heads(segments, speaker, head_sizes or {})
+            report["matched_presenter_boxes"] = fitted
             speaker = uhd.presenter_box(segments, speaker)
             report["presenter_box"] = list(speaker)
         x,y,w,h = [round(v*scale/2)*2 for v in job["layout"]["screen"]]
@@ -324,7 +327,7 @@ def render(path, out):
             vf=uhd.backdrop(high)+vf+uhd.layer(w,h,high)+f"[screen];{paper}[screen]"+uhd.overlay(x,y,high)+"[base]"
             if item["presenter_video"]:
                 idx=3 if a["mode"]=="file" else 2
-                px,py,pw,ph=speaker
+                px,py,pw,ph=fitted.get(s["id"], speaker)
                 if high:
                     uhd.record_source(report, item["presenter_video"], (pw,ph), "presenter")
                 vf+=f";[{idx}:v]trim=duration={item['source_duration']},setpts=(PTS-STARTPTS)/{o['speed']},fps={o['fps']},"

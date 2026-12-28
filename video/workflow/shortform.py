@@ -62,7 +62,7 @@ def subtitle_ass(captions,speed,family):
     return head
 
 
-def render(path,out):
+def render(path,out,*,head_sizes=None):
     from PIL import ImageFont
     d=validate(pipeline.read(path));base=Path(path).resolve().parent;o=d["output"]
     font=lecture.font_path(d,base);family=ImageFont.truetype(str(font),48).getname()[0]
@@ -83,6 +83,11 @@ def render(path,out):
     high=uhd.enabled(o)
     x,y,w,h=[round(v*scale/2)*2 for v in (60,695,960,550)]
     try:
+        fitted = {}
+        if high and head_sizes:
+            sources = [dict(item, presenter_video=item["screen"]) for item in items]
+            fitted = uhd.match_heads(sources, (x,y,w,h), head_sizes)
+            report["matched_presenter_boxes"] = fitted
         for i,item in enumerate(items,1):
             s=item["section"];v=s["screen"];a=s["audio"];prefix=f"{i:03}"
             (work/f"{prefix}.ass").write_text(subtitle_ass(s["captions"],o["speed"],family),encoding="utf-8-sig")
@@ -93,11 +98,14 @@ def render(path,out):
             vf=f"[1:v]trim=duration={item['source_duration']},setpts=(PTS-STARTPTS)/{o['speed']},fps={o['fps']},"
             if v.get("crop"):
                 cx,cy,cw,ch=v["crop"];vf+=f"crop={cw}:{ch}:{cx}:{cy},"
+            is_actor = s["id"] in fitted
+            sx,sy,sw,sh = fitted.get(s["id"], (x,y,w,h))
             if high:
-                uhd.record_source(report,item["screen"],(w,h),"screen",v.get("crop"))
+                role = "presenter" if is_actor else "screen"
+                uhd.record_source(report,item["screen"],(sw,sh),role,v.get("crop"))
             paper="[paper]" if high else "[0:v]"
-            vf=uhd.backdrop(high)+vf+uhd.layer(w,h,high)+f"[screen];{paper}[screen]"
-            vf+=uhd.overlay(x,y,high)+f",ass={prefix}.ass[v]"
+            vf=uhd.backdrop(high)+vf+uhd.layer(sw,sh,high,is_actor)+f"[screen];{paper}[screen]"
+            vf+=uhd.overlay(sx,sy,high)+f",ass={prefix}.ass[v]"
             if a["mode"]=="none":vf+=f";anullsrc=r=48000:cl=stereo,atrim=duration={item['duration']}[a]"
             else:
                 idx=2 if a["mode"]=="file" else 1

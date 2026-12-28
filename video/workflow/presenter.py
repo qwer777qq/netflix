@@ -23,7 +23,7 @@ def template():
             "voice": {"mode": "file", "file": "media/voice.wav", "text": "",
                       "model": "eleven_v3", "language": "ko", "expected_name": None},
             "engine": {"name": "sadtalker", "repo": "engines/SadTalker", "python": "engines/SadTalker/.venv/Scripts/python.exe",
-                       "size": 256, "batch_size": 1, "cpu": False,
+                       "size": 512, "batch_size": 1, "cpu": False,
                        "motion_reference": None, "expression_scale": 1.0}}
 
 

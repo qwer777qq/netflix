@@ -11,6 +11,7 @@ import cv2
 import numpy as np
 
 from .download_musetalk import check
+from . import portrait_guard
 from .workflow import media, pipeline
 
 
@@ -187,21 +188,44 @@ def boxes(rows):
     ).astype(int)
 
 
+def square_boxes(rows, width, height):
+    # A fixed square sampling grid avoids resizing the face differently on
+    # each axis when the jaw moves. This crop never becomes the output frame.
+    tracked = boxes(rows)
+    sizes = tracked[:, 2:] - tracked[:, :2]
+    side = min(width, height, int(np.ceil(np.percentile(sizes.max(axis=1), 95) * 1.04)))
+    origins = np.rint((tracked[:, :2] + tracked[:, 2:] - side) / 2).astype(int)
+    origins = np.clip(origins, 0, [width-side, height-side])
+    return np.column_stack((origins, origins + side))
+
+
+def register(crop, src, src_box, dst, dst_box):
+    """Align a real nearby mouth in model coordinates before a timing shift."""
+    def points(row, box):
+        return (np.asarray(row["corners"]) - box[:2]) * (256 / (box[2] - box[0]))
+
+    a, b = points(src, src_box), points(dst, dst_box)
+    p, q = a[1]-a[0], b[1]-b[0]
+    denom = max(float(p @ p), 1e-6)
+    c = float(p @ q) / denom
+    s = float(p[0]*q[1] - p[1]*q[0]) / denom
+    if not .75 <= np.hypot(c, s) <= 1.33 or abs(np.arctan2(s, c)) > .25:
+        return None
+    rot = np.array([[c, -s], [s, c]])
+    warp = np.column_stack((rot, b.mean(axis=0) - rot @ a.mean(axis=0)))
+    return cv2.warpAffine(crop, warp, (256, 256), flags=cv2.INTER_CUBIC,
+                          borderMode=cv2.BORDER_REFLECT_101)
+
+
 def blend(frame, candidate, row, box, color_state=None):
     x, y, u, v = box
     old = frame[y:v, x:u]
-    cx, cy = row["center"]
-    yy, xx = np.ogrid[y:v, x:u]
-    width = row["span"]
-    dist = np.hypot(
-        (xx - cx) / (0.91 * width), (yy - cy - 0.04 * width) / (0.58 * width)
-    )
-    area = np.clip((1.0 - dist) / 0.36, 0, 1)
-    alpha = (area**2 * (3 - 2 * area))[:, :, None]
+    mask = portrait_guard.lip_mask(row, box)
+    alpha = mask[:, :, None]
     new = cv2.resize(
         candidate[:, :, ::-1], (u - x, v - y), interpolation=cv2.INTER_CUBIC
     )
-    border = (dist >= 0.80) & (dist < 1.0)
+    border = (mask > 0) & (mask < .65)
     if not border.any():
         raise ValueError("No blending border")
     bias = np.clip(np.median(old[border].astype(float) - new[border], axis=0), -20, 20)
@@ -217,15 +241,14 @@ def blend(frame, candidate, row, box, color_state=None):
     return frame
 
 
-def digest(h, frame, row):
-    # Protect all pixels outside the moving lower-face rectangle, including eyes.
-    x, y = row["center"]
-    w = row["span"]
+def digest(h, frame, row, box=None):
+    # Use identical source geometry for both sides of the lossless comparison.
+    if box is None:
+        box = (0, 0, frame.shape[1], frame.shape[0])
+    x, y, u, v = box
     sample = frame.copy()
-    sample[
-        max(0, int(y - 0.55 * w)) : int(y + 0.63 * w) + 1,
-        max(0, int(x - 0.92 * w)) : int(x + 0.92 * w) + 1,
-    ] = 0
+    region = sample[y:v, x:u]
+    region[portrait_guard.lip_mask(row, box) > 0] = 0
     h.update(sample.tobytes())
 
 
@@ -386,7 +409,7 @@ def run(
         else np.zeros(len(rows))
     )
     neutral = neutral_indices(rows) if rest.any() else list(range(len(rows)))
-    coords = boxes(rows)
+    coords = square_boxes(rows, info["width"], info["height"])
     cap = cv2.VideoCapture(str(src))
     crops = []
     protected = hashlib.sha256()
@@ -395,7 +418,7 @@ def run(
             ok, frame = cap.read()
             if not ok:
                 raise RuntimeError("Missing input frame")
-            digest(protected, frame, row)
+            digest(protected, frame, row, box)
             x, y, u, v = box
             crops.append(
                 cv2.resize(
@@ -454,9 +477,18 @@ def run(
             ok, frame = cap.read()
             if not ok:
                 raise ValueError("Unexpected end of input")
+            if engine == "timing":
+                j = min(len(rows)-1, max(0, i+shift))
+                new = register(new, rows[j], coords[j], rows[i], coords[i]) if i != j else None
             if rest[i] > 0:
-                new = cv2.addWeighted(new, 1 - rest[i], crops[neutral[i]], rest[i], 0)
-            dest.stdin.write(blend(frame, new, rows[i], coords[i], color_state).tobytes())
+                j = neutral[i]
+                closed = register(crops[j], rows[j], coords[j], rows[i], coords[i])
+                if closed is not None:
+                    new = cv2.addWeighted(crops[i] if new is None else new,
+                                          1-rest[i], closed, rest[i], 0)
+            if new is not None:
+                blend(frame, new, rows[i], coords[i], color_state)
+            dest.stdin.write(frame.tobytes())
     finally:
         cap.release()
         dest.stdin.close()
@@ -466,11 +498,11 @@ def run(
     cap = cv2.VideoCapture(str(master))
     actual = hashlib.sha256()
     try:
-        for row in rows:
+        for row, box in zip(rows, coords):
             ok, frame = cap.read()
             if not ok:
                 raise RuntimeError("Missing output frame")
-            digest(actual, frame, row)
+            digest(actual, frame, row, box)
     finally:
         cap.release()
     if actual.digest() != protected.digest():
@@ -515,6 +547,8 @@ def run(
         "fps": 25,
         "frames": len(rows),
         "protected_master_match": True,
+        "protection": "outside_tracked_lip_mask",
+        "portrait": portrait_guard.compare(rows, after),
         "decode": True,
         "pause_mode": rest_mode,
         "neutral_frames": int(np.count_nonzero(rest)),
