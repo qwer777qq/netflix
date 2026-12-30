@@ -60,7 +60,8 @@ def generate(request):
         conditioned = any(request.get(k) for k in ("first", "last", "reference_video"))
         # Reference encoding also loads the VAE before the diffusion loop.
         # On 8 GB devices leave space for its buffers and the desktop compositor.
-        if free < (5500 << 20) or (conditioned and total <= (8192 << 20)):
+        large = max(request["width"], request["height"]) == 3840
+        if free < (5500 << 20) or ((large or conditioned) and total <= (8192 << 20)):
             print("Low free VRAM: sequential CPU offload",flush=True)
             pipe.enable_sequential_cpu_offload()
         else:
@@ -68,6 +69,14 @@ def generate(request):
     pipe.vae.enable_tiling(tile_sample_min_height=256, tile_sample_min_width=256,
                            tile_sample_stride_height=192, tile_sample_stride_width=192)
     w, h, n = (request[k] for k in ("width", "height", "frames"))
+    if max(w, h) == 3840:
+        # Accumulate overlapping VAE tiles in system RAM, without resampling.
+        pipe.vae.decoder.register_forward_hook(lambda module, args, result: result.cpu())
+        # Normalize only the rotary coordinates, never the frames or latent grid.
+        # Keep roughly the spatial field of view of the training clips.
+        pipe.transformer.rope.base_height *= 3
+        pipe.transformer.rope.base_width *= 3
+        print("Direct synthesis grid", w, h, "frames", n, flush=True)
     conditions = []
     if request.get("reference_video"):
         reference = []
@@ -79,12 +88,24 @@ def generate(request):
     for key, index in (("first", 0), ("last", n-1)):
         if request.get(key):
             with Image.open(request[key]) as im:
-                pic = ImageOps.fit(ImageOps.exif_transpose(im).convert("RGB"), (w,h),
-                                   method=Image.Resampling.LANCZOS)
+                pic = ImageOps.exif_transpose(im).convert("RGB")
+                if max(w,h) == 3840:
+                    expected = (3840, 2160) if w > h else (2160, 3840)
+                    if pic.size != expected:
+                        raise ValueError("Opening frame must already be UHD")
+                    pic = ImageOps.expand(pic, ((w-pic.width)//2, (h-pic.height)//2), fill=0)
+                else:
+                    pic = ImageOps.fit(pic, (w,h), method=Image.Resampling.LANCZOS)
             conditions.append(LTXVideoCondition(image=pic, frame_index=index, strength=1.0))
     mask = tokens.attention_mask.bool().to(device)
     vectors = embeddings.to(device)
-    frames = pipe(conditions=conditions or None,
+    options = {}
+    if max(w,h) == 3840 and request.get("reference_video"):
+        # All latent tokens have the same conditioning strength. Skip the
+        # prefix where the pipeline would keep every token untouched.
+        level = 1000 * (1 - request["reference_strength"])
+        options["timesteps"] = [level*(1-i/request["steps"]) for i in range(request["steps"])]
+    frames = pipe(conditions=conditions or None, **options,
                   prompt_embeds=vectors[:1], prompt_attention_mask=mask[:1],
                   negative_prompt_embeds=vectors[1:], negative_prompt_attention_mask=mask[1:],
                   width=w, height=h, num_frames=n, frame_rate=request["fps"],

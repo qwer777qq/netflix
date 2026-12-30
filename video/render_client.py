@@ -100,7 +100,7 @@ class Client:
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind", choices=("sequence", "showhost", "resume"))
+    p.add_argument("kind", choices=("sequence", "showhost", "performance", "resume"))
     p.add_argument("job", help="Bundle JSON path or existing job ID")
     p.add_argument("--url", default="http://127.0.0.1:8090")
     p.add_argument("--out", required=True, type=Path)

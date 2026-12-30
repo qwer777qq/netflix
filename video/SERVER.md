@@ -9,6 +9,8 @@ flowchart LR
   Q --> W[별도 워커]
   W -->|sequence| L[로컬 영상 모델 + 컷 캐시]
   W -->|showhost| E[진행자와 시연 편집]
+  W -->|performance| P[UHD 원본 발화 분석과 오디오 보정]
+  P --> V
   L --> V[전체 디코딩과 검수]
   E --> V
   V -->|통과한 산출물| A
@@ -29,6 +31,8 @@ docker compose exec -T api python - < tests/server_smoke.py
 PowerShell에서는 `$env:NETFLIX_RENDER_TOKEN = python -c "import secrets; print(secrets.token_hex(32))"`을 먼저 실행한다. 테스트는 `Get-Content -Raw -Encoding utf8 tests/server_smoke.py | docker compose exec -T api python -`으로 실행한다. 테스트 패턴과 단일 주파수 신호로 업로드, 중복 방지, 작업 처리, 내려받기와 체크섬을 검증한다.
 
 ## GPU 생성
+
+4K 크기로 직접 추론하는 실험에는 [native_4k 규격](NATIVE_PERFORMANCE.md)을 사용한다. 같은 문서의 performance는 원음이 있는 4K 영상을 검사하고 발화 시점을 맞춘다. 기본 워커와 GPU 생성 워커에는 발화 검사기가 포함되지 않는다.
 
 [가중치 준비](GENERATION.md)를 따라 LTX-Video를 내려받고, CUDA BF16과 GPU 컨테이너 사용이 가능한 호스트에서 실행한다. 기본 컨테이너 안에 모델 가중치는 없다.
 

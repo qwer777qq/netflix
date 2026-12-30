@@ -11,6 +11,7 @@ from video.download_ltx import MODEL, REV, inventory, verify
 from . import job_lock, media, pipeline, spec, direction
 
 WORKER = Path(__file__).with_name("ltx_worker.py")
+UHD_GRIDS = ((3840, 2176), (2176, 3840))
 
 
 def template():
@@ -41,7 +42,13 @@ def validate(raw):
     if d["reference_video"] and any(d[k] for k in ("first","last","extend")):
         raise ValueError("Use either full video conditioning or keyframes")
     spec.number(d["reference_strength"], "reference_strength", 0.01, 0.99)
-    for key, low, high in (("width",128,1280),("height",128,1280),("frames",9,257),
+    native = (d["width"], d["height"]) in UHD_GRIDS
+    if native and any(d[k] for k in ("last", "extend")):
+        raise ValueError("Native UHD accepts text or a matching UHD reference")
+    if native and d["reference_video"] and d["frames"] != 9:
+        raise ValueError("Use nine native frames for motion-conditioned UHD inserts")
+    limit = 3840 if native else 1280
+    for key, low, high in (("width",128,limit),("height",128,limit),("frames",9,25 if native else 257),
                            ("steps",4,100),("fps",8,60),("seed",0,2**32-1)):
         if type(d[key]) is not int or not low <= d[key] <= high:
             raise ValueError(f"{key} must be an integer in {low}..{high}")
@@ -63,6 +70,12 @@ def prepare(path, previous=None):
         if d[key]:
             d[key] = str(pipeline.local_file(path.parent, d[key]))
     d["python"] = d["python"] or sys.executable
+    if d["first"] and (d["width"], d["height"]) in UHD_GRIDS:
+        from PIL import Image, ImageOps
+        required = (3840,2160) if d["width"] == 3840 else (2160,3840)
+        with Image.open(d["first"]) as source:
+            if max(source.size) != 3840 or ImageOps.exif_transpose(source).size != required:
+                raise ValueError("Opening frame must already match the UHD camera raster")
     d["model_dir"] = str((path.parent / d["model_dir"]).resolve())
     return d
 
@@ -89,8 +102,16 @@ def infer(d, out, temp):
     job = {**d, "dest": str(temp)}
     if d["reference_video"]:
         w,h=d["width"],d["height"]
+        if (w,h) in UHD_GRIDS:
+            ref = media.probe(d["reference_video"])
+            expected = (3840,2160) if w > h else (2160,3840)
+            if (ref["width"],ref["height"]) != expected or abs(ref["fps"]-d["fps"]) > .001:
+                raise ValueError("Reference must match the native UHD size and frame rate")
+            filt = f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2"
+        else:
+            filt = f"fps={d['fps']},scale={w}:{h}:flags=lanczos"
         media.run(["ffmpeg","-v","error","-xerror","-i",d["reference_video"],"-an",
-                   "-vf",f"fps={d['fps']},scale={w}:{h}:flags=lanczos",
+                   "-vf",filt,"-fps_mode","passthrough",
                    "-frames:v",str(d["frames"]),"-start_number","0",temp/"ref-%04d.png"])
         if not (temp/f"ref-{d['frames']-1:04d}.png").exists():
             raise ValueError("Reference video is shorter than the requested scene")

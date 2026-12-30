@@ -1,0 +1,14 @@
+services:
+  api:
+    environment:
+      NETFLIX_ENABLE_PERFORMANCE: "1"
+  worker:
+    image: local-video-renderer-performance
+    build:
+      context: .
+      target: performance
+    volumes:
+      - type: bind
+        source: ${NETFLIX_SYNC_ROOT:?Set the folder with the verified SyncNet files}
+        target: /models/sync
+        read_only: true

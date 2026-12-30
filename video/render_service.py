@@ -9,7 +9,7 @@ import re
 import tempfile
 import time
 
-from .workflow import media, pipeline, sequence, showhost, showhost_render, spec
+from .workflow import media, performance, pipeline, sequence, showhost, showhost_render, spec
 
 TYPES = {"video": (".mp4", ".mov"), "image": (".jpg", ".jpeg", ".png"),
          "audio": (".wav", ".m4a"), "subtitle": (".srt",)}
@@ -21,6 +21,8 @@ def validate(request):
     raw = request["job"]
     if request["kind"] == "sequence":
         assets = sequence.validate(raw)
+    elif request["kind"] == "performance":
+        assets = performance.validate(raw)
     elif request["kind"] == "showhost":
         if raw.get("font") is not None:
             raise ValueError("Fonts are managed by the server")
@@ -75,7 +77,11 @@ def enqueue(root, req, files):
             part.save(dest)
             _check_type(dest)
             hashes[part.filename] = media.sha256(dest)
-        data = json.dumps([req, hashes], sort_keys=True, ensure_ascii=False, allow_nan=False)
+        identity = [req, hashes]
+        # Earlier experimental UHD jobs did not check local motion continuity.
+        if req["kind"] == "sequence" and req["job"].get("quality") == "native_4k":
+            identity.append("native-uhd-motion-v2")
+        data = json.dumps(identity, sort_keys=True, ensure_ascii=False, allow_nan=False)
         uid = hashlib.sha256(data.encode("utf8")).hexdigest()
         pipeline.save(pending/"job.json", req["job"])
         pipeline.save(pending/"status.json", {"kind": req["kind"], "id": uid, "state": "queued",
@@ -117,6 +123,8 @@ def create_app(root, token):
                 raise ValueError("Expected a job object")
             if body.get("kind") == "sequence" and os.environ.get("NETFLIX_ENABLE_LTX") != "1":
                 return jsonify(error="generation_disabled"), 409
+            if body.get("kind") == "performance" and os.environ.get("NETFLIX_ENABLE_PERFORMANCE") != "1":
+                return jsonify(error="performance_disabled"), 409
             if set(request.files)-{"asset"}:
                 raise ValueError("Unexpected asset field")
             result = enqueue(root, body, request.files.getlist("asset"))
@@ -164,6 +172,8 @@ def worker_once(root):
             validate({"kind": record["kind"], "job": pipeline.read(job)})
             if record["kind"] == "showhost":
                 showhost_render.render(job, result)
+            elif record["kind"] == "performance":
+                performance.render(job, result)
             else:
                 if os.environ.get("NETFLIX_ENABLE_LTX") != "1":
                     raise ValueError("Generation disabled on this worker")

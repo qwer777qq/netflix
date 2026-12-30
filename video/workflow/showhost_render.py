@@ -150,7 +150,7 @@ def _shot(j, shot, i, inserts, host, folder, report, font, hashes):
     return dest
 
 
-def audio_check(original, offset, result, duration):
+def audio_check(original, offset, result, duration, result_offset=0):
     """Measure decoded signal correspondence on the edit clock, not lip shapes."""
     import numpy as np
 
@@ -162,7 +162,7 @@ def audio_check(original, offset, result, duration):
     windows = []
     length = min(1.2, duration/3)
     for t in (0, (duration-length)/2, duration-length):
-        a, b = sample(original, offset+t, length), sample(result, t, length)
+        a, b = sample(original, offset+t, length), sample(result, result_offset+t, length)
         n = min(len(a), len(b))
         if n < (length-.04)*8000:
             raise ValueError("Incomplete decoded audio window")

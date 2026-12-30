@@ -6,6 +6,8 @@
 
 ## 바로 보기
 
+- [원래 크기 그대로 4K 상품 시연과 립싱크 검사](video/NATIVE_PERFORMANCE.md) · 실제 발화 구간 비교, 음성 시점 보정, 손과 얼굴 검사, 실험적 UHD 생성
+
 - [영상 생성 서버 시작하기](video/SERVER.md) · 프롬프트·참조 영상·이어 찍기·부분 재생성·비동기 다운로드
 - [진행자와 시연 합성](video/SHOWHOST.md) · [메타 뮤즈·피클 제작 스킬](video/showhost-kit/SKILL.md) · 가로/세로·실제 발화·선택형 질문과 답변
 
