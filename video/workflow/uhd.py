@@ -9,9 +9,11 @@ def enabled(output):
     return (output["width"], output["height"]) in SIZES.values()
 
 
-def record_source(report, source, size, role, crop=None):
+def record_source(report, source, size, role, crop=None, *, convert_matrix=False):
     tag = cinema.color_probe(source)
     for key in ("color_transfer", "color_primaries", "color_space"):
+        if convert_matrix and key == "color_space" and tag[key] in ("smpte170m", "bt470bg"):
+            continue
         if tag[key] not in (*UNKNOWN, "bt709", "gbr"):
             raise ValueError(f"Convert {role} to Rec.709 SDR before mixing: {key}={tag[key]}")
     sw, sh = crop[2:] if crop else (tag["width"], tag["height"])

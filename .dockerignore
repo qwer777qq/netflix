@@ -1,0 +1,8 @@
+**
+!Dockerfile
+!video/
+!video/*.py
+!video/*.json
+!video/requirements*.txt
+!video/workflow/
+!video/workflow/*.py

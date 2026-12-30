@@ -1,0 +1,22 @@
+services:
+  api:
+    build: .
+    image: local-video-renderer
+    environment:
+      NETFLIX_RENDER_TOKEN: ${NETFLIX_RENDER_TOKEN:?Set a private random token before starting}
+    ports: ["127.0.0.1:8090:8090"]
+    volumes: ["jobs:/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+  worker:
+    build: .
+    image: local-video-renderer
+    command: ["worker", "--root", "/data"]
+    network_mode: none
+    volumes: ["jobs:/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    restart: unless-stopped
+volumes:
+  jobs:

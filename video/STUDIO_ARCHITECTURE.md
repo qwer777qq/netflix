@@ -1,5 +1,7 @@
 # 넷플릭스 — 숏폼·롱폼 제작 아키텍처
 
+[서버 작업 대기열과 GPU 워커](SERVER.md) · [쇼호스트와 자료 영상 편집](SHOWHOST.md) · [중립형 제작 스킬](showhost-kit/SKILL.md)
+
 [생성·원본 부분 편집·동작 검수 실행법](GENERATION.md) · [공개 결과물 관찰 근거](cinematic-kit/references/motion-benchmarks.md)
 
 공개 생성 서비스의 작업 흐름과 오픈소스 실행 계약을 분석해 만든 중립형 제작 계층이다. Netflix 공식 제품이나 Higgsfield/Seedance 비공개 모델 복제본이 아니다.

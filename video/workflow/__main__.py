@@ -14,6 +14,21 @@ def main(argv=None):
         if hasattr(stream,"reconfigure"):stream.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="중립형 숏폼·롱폼: 준비 → 선택적 음성·인물 생성 → 실제 자산 조립 → 검수. 자동 게시 없음.")
     sub = p.add_subparsers(dest="command", required=True)
+    sub.add_parser("sequence-init", help="여러 장면과 이어 찍기 예제").add_argument("job", type=Path)
+    seq = sub.add_parser("sequence-render", help="로컬 생성, 이어 찍기와 부분 수정")
+    seq.add_argument("job", type=Path)
+    seq.add_argument("--out", type=Path, required=True)
+    seq.add_argument("--cache", type=Path, required=True)
+    sub.add_parser("showhost-init", help="진행자·시연·질문 구성 예제").add_argument("job", type=Path)
+    product = sub.add_parser("showhost-product", help="로컬 상품 연출용 LTX 설정")
+    product.add_argument("job", type=Path)
+    for field in ("subject", "setting", "action"):
+        product.add_argument("--"+field, required=True)
+    product.add_argument("--landscape", action="store_true")
+    for command in ("showhost-plan", "showhost-render"):
+        sh = sub.add_parser(command, help="뮤즈·피클 연출안 또는 실제 미디어 합성")
+        sh.add_argument("job", type=Path)
+        sh.add_argument("--out", type=Path, required=True)
     for action in ("scene-init", "scene-check", "scene-run"):
         scene = sub.add_parser(action, help="Offline LTX text/image to video")
         scene.add_argument("job", type=Path)
@@ -71,7 +86,30 @@ def main(argv=None):
         sp.add_argument("--out", type=Path, required=True)
     a = p.parse_args(argv)
     try:
-        if a.command.startswith("scene-"):
+        if a.command.startswith("sequence-"):
+            from . import sequence
+            if a.command == "sequence-init":
+                a.job.parent.mkdir(parents=True, exist_ok=True)
+                with a.job.open("x", encoding="utf8") as f:
+                    json.dump(sequence.example(), f, ensure_ascii=False, indent=2)
+                result = a.job
+            else:
+                result = sequence.render(a.job, a.out, a.cache)
+        elif a.command.startswith("showhost-"):
+            from . import showhost, showhost_prompts
+            if a.command in ("showhost-init", "showhost-product"):
+                job = (showhost.template() if a.command == "showhost-init"
+                       else showhost_prompts.product_scene(a.subject, a.setting, a.action, not a.landscape))
+                a.job.parent.mkdir(parents=True, exist_ok=True)
+                with a.job.open("x", encoding="utf8") as f:
+                    json.dump(job, f, ensure_ascii=False, indent=2)
+                result = a.job
+            elif a.command == "showhost-plan":
+                result = showhost.plan(a.job, a.out)
+            else:
+                from . import showhost_render
+                result = showhost_render.render(a.job, a.out)
+        elif a.command.startswith("scene-"):
             from . import local_video
             if a.command == "scene-init":
                 a.job.parent.mkdir(parents=True, exist_ok=True)

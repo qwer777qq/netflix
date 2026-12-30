@@ -6,6 +6,9 @@
 
 ## 바로 보기
 
+- [영상 생성 서버 시작하기](video/SERVER.md) · 프롬프트·참조 영상·이어 찍기·부분 재생성·비동기 다운로드
+- [진행자와 시연 합성](video/SHOWHOST.md) · [메타 뮤즈·피클 제작 스킬](video/showhost-kit/SKILL.md) · 가로/세로·실제 발화·선택형 질문과 답변
+
 - [로컬 립싱크와 피사체 추적](video/LOCAL_DIRECTOR.md) · 25fps 단일 인물 · 원음 보존 · 영상별 시차 비교 · 이동 경로를 반영한 재생성
 
 **문장으로 영상 뽑기** · [GitHub에서 생성](https://github.com/qwer777qq/netflix/actions/workflows/generate-video.yml) · [로컬 설치와 명령어](video/GENERATION.md) · [실제 화면 비교 기록](video/cinematic-kit/references/motion-benchmarks.md)

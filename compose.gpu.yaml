@@ -1,0 +1,20 @@
+services:
+  api:
+    environment:
+      NETFLIX_ENABLE_LTX: "1"
+  worker:
+    image: local-video-renderer-gpu
+    build:
+      context: .
+      target: generator
+    gpus: all
+    environment:
+      NETFLIX_ENABLE_LTX: "1"
+      NETFLIX_LTX_DIR: /models/ltx
+      NETFLIX_LTX_DEVICE: cuda
+      HF_HOME: /tmp/huggingface
+    volumes:
+      - type: bind
+        source: ${NETFLIX_LTX_DIR:?Set the location of the verified weights}
+        target: /models/ltx
+        read_only: true
