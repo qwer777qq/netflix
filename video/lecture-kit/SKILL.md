@@ -64,6 +64,14 @@ python -m video.workflow review output/lesson/render-v1 --reviewer editor --visu
 
 ## 산출물과 검수
 
+일반 강의는 배경·화면·강사 영상을 합성하기 전에 BT.709 제한 범위로 변환하고 H.264 `yuv420p`로 내보낸다. RGB 원본은 사용할 수 있다. 최종 파일의 `gbrp`, High 4:4:4, 전체 범위 또는 누락된 BT.709 색 정보는 출고를 차단한다. `lecture-render`와 `review`가 실제 파일을 검사하며, 기존 일반 강의 파일도 다음 명령으로 따로 검사할 수 있다.
+
+```sh
+python -m video.workflow lecture-color-check output/lesson/render-v1/final.mp4
+```
+
+종료 코드 0은 색 형식 통과, 1은 규격 불일치, 2는 검사 실행 오류다. `failed_fields`에서 원인을 확인하고 원본부터 다시 변환한다. 색 정보만 덧씌우면 잘못 변환된 픽셀은 복구되지 않는다. 이 명령은 8비트 일반 강의 전용이다. 3840×2160 강의는 기존 HEVC Main10 검사, HDR은 `cinema-render`의 PQ·HLG 검사를 사용한다. 실제 플레이어의 흰 배경과 회색 글자, 얼굴 색은 재생하면서 확인한다.
+
 `final.mp4`, `cover.png`, `subtitles.srt`, `chapters.txt`, 실제 명령·입력 해시·검수 상태가 담긴 `manifest.json`을 납품한다. SRT 내용은 영상에 같이 표시된다. 자막이 없는 구간은 자동으로 만든 척하지 않는다. 챕터 텍스트는 로컬 타임코드이며 YouTube의 챕터 표시 조건을 자동 인증하지 않는다.
 
 전체 디코딩·해상도·FPS·길이·원래 채널 오디오 피크를 검사한다. 긴 PCM을 메모리에 모두 올리지 않고 FFmpeg에서 측정한다. 표본 5장은 전체 내용 검수의 대체가 아니다. 실제 화면·말끝·강사 위치·자막·사실 관계를 연속 재생으로 확인하고 `review`에 기록한다. 직접 듣지 못했으면 미실시로 남긴다.

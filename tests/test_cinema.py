@@ -58,7 +58,8 @@ class CinemaRender(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             r=Path(tmp)
             # Synthetic test fixtures, not evidence of a photographed HDR scene.
-            for mode,prim,trc,mat in [('sdr','bt709','bt709','bt709'),('hdr_pq','bt2020','smpte2084','bt2020nc')]:
+            for mode,prim,trc,mat in [('sdr','bt709','bt709','bt709'),('hdr_pq','bt2020','smpte2084','bt2020nc'),
+                                      ('hdr_hlg','bt2020','arib-std-b67','bt2020nc')]:
                 source=r/(mode+'.mp4')
                 media.run(['ffmpeg','-v','error','-f','lavfi','-i','testsrc2=s=320x180:r=10:d=0.3',
                            '-f','lavfi','-i','anullsrc=r=48000:cl=stereo','-t','0.3','-c:v','libx265','-pix_fmt','yuv420p10le',

@@ -169,6 +169,15 @@ def review(folder, reviewer, visual, audio, notes):
         raise ValueError("Technical QA must pass before recording review")
     if media.sha256(folder / "final.mp4") != report["sha256"]:
         raise ValueError("Final file changed; render and verify a new version")
+    if report.get("kind") == "lecture":
+        from . import lecture_sdr, uhd
+        # Re-probe legacy exports too. An old QA pass predates the SDR color check.
+        if not uhd.enabled(report["job"]["output"]):
+            lecture_sdr.finish(report, folder / "final.mp4", report["qa"])
+            if not report["qa"]["passed"]:
+                report["status"] = "qa_failed"
+                save(folder / "manifest.json", report)
+                raise ValueError("Lecture color check failed: " + ", ".join(report["lecture_sdr"]["failed_fields"]))
     has_audio = report["qa"]["media"]["audio"]
     if has_audio == (audio == "not_applicable"):
         raise ValueError("Use pass/fail after listening to audio; use not_applicable only for a silent clip")

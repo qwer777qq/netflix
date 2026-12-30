@@ -60,6 +60,7 @@ def main(argv=None):
     review.add_argument("--notes", required=True)
     lecture_init = sub.add_parser("lecture-init", help="16:9 롱폼 강의·중앙 미러링 설정 생성")
     lecture_init.add_argument("job", type=Path)
+    sub.add_parser("lecture-color-check", help="일반 강의 H.264 4:2:0 BT.709 SDR 검사").add_argument("file", type=Path)
     for command in ("lecture-prepare", "lecture-render"):
         lp = sub.add_parser(command, help="롱폼 요청서 준비" if command.endswith("prepare") else "실제 강의 자산으로 조립·검수")
         lp.add_argument("job", type=Path)
@@ -164,6 +165,13 @@ def main(argv=None):
             with a.job.open("x", encoding="utf-8") as f:
                 json.dump(job, f, ensure_ascii=False, indent=2)
             result = a.job
+        elif a.command == "lecture-color-check":
+            from . import lecture_sdr
+            check = lecture_sdr.check(a.file)
+            print(json.dumps(check, indent=2))
+            if not check["passed"]:
+                p.exit(1)
+            return
         elif a.command in ("lecture-prepare", "lecture-render"):
             from . import lecture
             result = lecture.prepare(a.job, a.out) if a.command == "lecture-prepare" else lecture.render(a.job, a.out)

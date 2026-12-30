@@ -69,9 +69,11 @@ def match_heads(segments, box, head_sizes):
     return fitted
 
 
-def layer(w, h, is_uhd, presenter=False):
+def layer(w, h, is_uhd, presenter=False, *, sdr_conversion=""):
     # Composite only once at delivery size. Don't apply portrait grading to screenshots.
     quality = ":flags=lanczos+accurate_rnd:out_color_matrix=bt709:out_range=tv,format=yuv420p10le" if is_uhd else ""
+    if not is_uhd and sdr_conversion:
+        quality = ":" + sdr_conversion
     vf = (f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2"
           f"{quality},pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
     if is_uhd:

@@ -6,7 +6,7 @@ import json
 import re
 from pathlib import Path
 
-from . import media, pipeline, spec, uhd
+from . import lecture_sdr, media, pipeline, spec, uhd
 
 
 # @pure
@@ -298,6 +298,13 @@ def render(path, out, *, head_sizes=None):
     try:
         o = job["output"]; scale = o["width"]/1920
         high = uhd.enabled(o)
+        backdrop = uhd.backdrop(True) if high else lecture_sdr.BACKDROP
+        conversion = "" if high else lecture_sdr.CONVERSION
+        encoder = uhd.encoder(high)
+        if not high:
+            encoder += lecture_sdr.ENCODER_TAGS
+            for source in {item[key] for item in segments for key in ("screen", "presenter_video") if item[key]}:
+                lecture_sdr.check_source(source)
         speaker = [round(n*scale/2)*2 for n in job["layout"]["presenter"]]
         fitted = {}
         if high:
@@ -323,15 +330,14 @@ def render(path, out, *, head_sizes=None):
                 cx,cy,cw,ch=v["crop"]; vf+=f"crop={cw}:{ch}:{cx}:{cy},"
             if high:
                 uhd.record_source(report, item["screen"], (w,h), "screen", v.get("crop"))
-            paper = "[paper]" if high else "[0:v]"
-            vf=uhd.backdrop(high)+vf+uhd.layer(w,h,high)+f"[screen];{paper}[screen]"+uhd.overlay(x,y,high)+"[base]"
+            vf=backdrop+vf+uhd.layer(w,h,high,sdr_conversion=conversion)+"[screen];[paper][screen]"+uhd.overlay(x,y,high)+"[base]"
             if item["presenter_video"]:
                 idx=3 if a["mode"]=="file" else 2
                 px,py,pw,ph=fitted.get(s["id"], speaker)
                 if high:
                     uhd.record_source(report, item["presenter_video"], (pw,ph), "presenter")
                 vf+=f";[{idx}:v]trim=duration={item['source_duration']},setpts=(PTS-STARTPTS)/{o['speed']},fps={o['fps']},"
-                vf+=uhd.layer(pw,ph,high,presenter=True)+"[presenter];[base][presenter]"
+                vf+=uhd.layer(pw,ph,high,presenter=True,sdr_conversion=conversion)+"[presenter];[base][presenter]"
                 vf+=uhd.overlay(px,py,high)+f"[combined];[combined]ass={prefix}.ass[v]"
                 report["input_hashes"][str(item["presenter_video"])]=media.sha256(item["presenter_video"])
             else:
@@ -342,7 +348,7 @@ def render(path, out, *, head_sizes=None):
                 idx=2 if a["mode"]=="file" else 1
                 vf+=f";[{idx}:a]atrim=start=0:duration={item['source_duration']},asetpts=PTS-STARTPTS,atempo={o['speed']},aresample=48000,aformat=channel_layouts=stereo,apad,atrim=duration={item['duration']}[a]"
             clip=work/f"{prefix}.mov"
-            args += ["-filter_complex",vf,"-map","[v]","-map","[a]","-frames:v",str(item["frames"]),"-t",str(item["duration"]),*uhd.encoder(high),"-c:a","pcm_f32le","-map_metadata","-1",str(clip)]
+            args += ["-filter_complex",vf,"-map","[v]","-map","[a]","-frames:v",str(item["frames"]),"-t",str(item["duration"]),*encoder,"-c:a","pcm_f32le","-map_metadata","-1",str(clip)]
             pipeline.save(work/f"{prefix}-command.json",args)
             media.run(args,cwd=work,timeout=3600)
             report["input_hashes"][str(item["screen"])]=media.sha256(item["screen"])
@@ -360,7 +366,10 @@ def render(path, out, *, head_sizes=None):
         (out/"chapters.txt").write_text("\n".join(f"{subtitle_time(c['start']).split(',')[0]} {c['title']}" for c in report["chapters"])+"\n",encoding="utf-8")
         qa_job={"output":o,"audio":{"mode":"source"}}
         qa=media.technical_qa(target,qa_job,{"duration":duration},out)
-        uhd.finish(report, target, o, qa)
+        if high:
+            uhd.finish(report, target, o, qa)
+        else:
+            lecture_sdr.finish(report, target, qa)
         report.update(status="awaiting_review" if qa["passed"] else "qa_failed",qa=qa,sha256=media.sha256(target),file="final.mp4",duration=duration)
         media.run(["ffmpeg","-v","error","-n","-i",target,"-frames:v","1",out/"cover.png"])
         pipeline.save(out/"manifest.json",report)
