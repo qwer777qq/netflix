@@ -119,6 +119,31 @@ class ServiceContract(unittest.TestCase):
         with self.assertRaises(ValueError):
             sequence.validate(j)
 
+    def test_reference_assets_and_vertical_output_are_independent_of_example(self):
+        recipe = {"format": "portrait", "audio": "voice.wav", "shots": [
+            {"prompt": "A leaf turns.", "first": "start.png", "last": "end.jpg"},
+            {"prompt": "Wind blows.", "reference_video": "motion.mp4"}]}
+        assets = render_service.validate({"kind": "sequence", "job": recipe})
+        self.assertEqual(assets, {"voice.wav": "audio", "start.png": "image",
+                                  "end.jpg": "image", "motion.mp4": "video"})
+        inputs = {name: self.root/name for name in assets}
+        with patch.dict(os.environ, {"NETFLIX_LTX_DIR": str(self.root)}):
+            cfg = sequence.request(recipe, recipe["shots"][1], inputs)
+        self.assertEqual((cfg["width"], cfg["height"]), (448, 768))
+        self.assertEqual(Path(cfg["reference_video"]), inputs["motion.mp4"])
+        self.assertNotIn("warehouse", cfg["prompt"])
+        recipe["shots"][0]["first"] = "../outside.png"
+        with self.assertRaises(ValueError):
+            render_service.validate({"kind": "sequence", "job": recipe})
+
+    def test_boundary_inspection_uses_last_and_first_only(self):
+        frame = 160*90
+        with patch.object(sequence.media, "run", side_effect=[
+                bytes(frame)+bytes([255])*frame, bytes([255])*frame+bytes(frame)]):
+            self.assertEqual(sequence.seam("left", "right")["mean_luma_delta"], 0)
+        with patch.object(sequence.media, "run", side_effect=[bytes(frame), bytes([255])*frame]):
+            self.assertEqual(sequence.seam("left", "right")["changed_fraction"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

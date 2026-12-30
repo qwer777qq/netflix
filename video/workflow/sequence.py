@@ -10,15 +10,32 @@ from .showhost_render import _count, motion
 
 
 def example():
-    return {"format": "landscape", "quality": "native",
-            "style": "Natural daylight, neutral colours, continuous movement.",
-            "shots": [
-                {"prompt": "A red kayak glides past a granite cliff on a calm lake.",
-                 "direction": {"mode": "tracking", "camera": "Low wide tracking shot"},
-                 "seed": 74, "frames": 73},
-                {"prompt": "The kayak slides away as a gentle wake spreads on the water.",
-                 "continue_previous": True, "seed": 76, "frames": 49}
-            ]}
+    """The two-shot public recipe used for local generation and revision checks."""
+    return {"format": "landscape", "quality": "native", "shots": [
+        {"seed": 23, "frames": 73,
+         "prompt": "Snowflakes drift through the frame. Ripples spread across the dark water, "
+                   "warm amber reflections shimmer.",
+         "direction": {
+             "mode": "tracking",
+             "subject": "A wide cinematic view of a snowy canal in Hokkaido in winter, "
+                        "seen from the middle of the water.",
+             "setting": "A row of old Japanese brick warehouses on the right bank, "
+                        "snowy rooftops and glowing street lamps at blue hour.",
+             "camera": "The camera glides smoothly forward over the water.",
+             "lighting": "Soft blue dusk sky contrasted with amber window lights.",
+             "avoid": "text, titles, cuts, people"}},
+        {"seed": 936, "frames": 49, "continue_previous": True,
+         "prompt": "An absolutely still winter evening. Only the water surface ripples. "
+                   "Warm golden reflections appear as tiny glints on the moving water. "
+                   "The existing skyline remains fixed.",
+         "direction": {
+             "mode": "locked",
+             "camera": "Wide shot. Static skyline, fixed perspective, a locked tripod.",
+             "lighting": "Deep blue twilight on the snow.",
+             "preserve": "exact snow-covered warehouse silhouettes and all windows.",
+             "avoid": "poles, tower, street lights, new structures, cars, unstable camera, "
+                      "cuts, people, morph, geometry changes, text"}}
+    ]}
 
 
 def validate(j):

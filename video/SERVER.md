@@ -40,13 +40,15 @@ python -m video.workflow sequence-init sequence.json
 python -m video.render_client sequence sequence.json --out output/movie
 ```
 
-- `sequence.json`의 style은 전체에, shots[].prompt와 direction은 개별 컷에 적용한다. 기본 예시는 중립적인 야외 연출이다. 카메라 이동, 조명, 색상 유지, 피할 요소는 direction의 camera, lighting, preserve, avoid로 지정한다. direction.mode는 natural, action, dialogue, product, tracking, portrait, locked 중 하나다.
+- `sequence.json`의 style은 전체에, shots[].prompt와 direction은 개별 컷에 적용한다. 카메라 이동, 조명, 색상 유지, 피할 요소는 direction의 camera, lighting, preserve, avoid로 지정한다. direction.mode는 natural, action, dialogue, product, tracking, portrait, locked 중 하나다.
 - 각 컷은 24fps에서 25, 49, 73, 97프레임 중 하나다. 최대 32컷이다. first 또는 last에 참조 PNG/JPEG, reference_video에 동작 가이드 MP4/MOV를 쓴다. 참조 영상은 충분한 길이와 목표 비율로 준비한다. 스틸과 영상 가이드는 함께 쓰지 않는다. 이어 찍기는 두 번째 컷부터 continue_previous를 true로 두고 첫 이미지와 동작 가이드를 생략한다.
 - 로컬 모델은 무음 영상을 생성한다. 선택한 audio 파일(WAV/M4A)은 완성 길이에 맞춰 50ms 이내로 준비한다. 제공된 음성을 합치는 경로이며 새 목소리나 입 모양을 생성하지 않는다. 말하는 진행자는 [승인된 촬영·립싱크 경로](LOCAL_DIRECTOR.md)로 먼저 준비할 수 있다.
 - 이전 결과와 다른 컷의 seed나 문구만 수정해 새 출력 폴더로 보낸다. 입력, 가중치 버전과 이전 컷에 의존하는 캐시를 확인해 변경된 컷만 생성한다. 이어진 컷은 선행 컷의 마지막 프레임을 사용하므로 선행 영상이 바뀌면 다시 생성할 수 있다. 상태 보고서에 cache_hit와 경계 밝기 변화가 남는다.
 - quality 기본값 native는 가로 768×432 또는 세로 432×768이다. hd와 uhd는 같은 원본에서 확대하며 qa.json의 native_crop과 upscaled를 확인한다. 원본의 실제 세부 묘사가 늘어나는 것은 아니다. 4K는 10비트 SDR 출력이다.
 
 ## 일반 서버와 클라이언트
+
+기본 예제는 겨울 운하를 따라가는 73프레임과 이어지는 수면 반사 49프레임으로 구성된다. 로컬 GPU로 만든 초안의 두 번째 컷에 가로등이 새로 생겨 그 컷의 카메라 지시, 프롬프트와 시드를 조정했다. 첫 컷은 동일한 해시로 남고 두 번째 컷만 다시 생성됐다. 이 수정본을 `sequence-init`에 넣었다. 모델과 장치에 따라 결과가 달라질 수 있다. 경계의 밝기 변화가 작아도 새 물체가 생길 수 있어 형태와 움직임은 따로 본다.
 
 Docker 없이 실행할 때는 Python 3.11, FFmpeg, ffprobe, 한국어 글꼴을 준비하고 `python -m pip install -r video/requirements-server.txt`를 실행한다. API와 워커를 같은 디스크를 보는 별도 프로세스에서 실행한다. 토큰은 API와 클라이언트만 사용한다.
 
